@@ -91,6 +91,8 @@ def append_entry(
     with ledger_path.open("a+", encoding="utf-8") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         try:
+            fh.seek(0)
+            existing = fh.read()
             entries = load_ledger(ledger_path)
             next_seq = len(entries) + 1
             record = {
@@ -105,6 +107,8 @@ def append_entry(
             }
             line = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
             fh.seek(0, 2)
+            if existing and not existing.endswith("\n"):
+                fh.write("\n")
             fh.write(line + "\n")
             fh.flush()
         finally:

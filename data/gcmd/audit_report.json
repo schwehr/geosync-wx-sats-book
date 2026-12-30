@@ -1,0 +1,139 @@
+{
+  "formatting_defects": [
+    {
+      "scheme": "platforms",
+      "uuid": "0482af6d-f10e-4ec8-8967-382305909147",
+      "field": "short_name",
+      "value": "'INSAT–3A'",
+      "full_path": "Space-based Platforms > Earth Observation Satellites > Indian National Satellite (INSAT) > INSAT–3A"
+    },
+    {
+      "scheme": "platforms",
+      "uuid": "0482af6d-f10e-4ec8-8967-382305909147",
+      "field": "label",
+      "value": "'INSAT–3A'",
+      "full_path": "Space-based Platforms > Earth Observation Satellites > Indian National Satellite (INSAT) > INSAT–3A"
+    }
+  ],
+  "coverage": {
+    "platforms": {
+      "found": [
+        "\\bGOES-16\\b -> 2 match(es): Space-based Platforms > Earth Observation Satellites > Geostationary Operational",
+        "\\bGOES-17\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Geostationary Operational",
+        "\\bGOES-18\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Geostationary Operational",
+        "\\bGOES-19\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Geostationary Operational",
+        "\\bGOES-1[0-5]\\b -> 12 match(es): Space-based Platforms > Earth Observation Satellites > Geostationary Operational",
+        "\\bMeteosat-1[0-3]\\b -> 3 match(es): Space-based Platforms > Earth Observation Satellites > Meteosat > METEOSAT-10",
+        "\\bMeteosat-8\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Meteosat > METEOSAT-8",
+        "\\bMeteosat-9\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Meteosat > METEOSAT-9",
+        "\\bMeteosat-7\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Meteosat > METEOSAT-7",
+        "\\bMTSAT-1R?\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > MTSAT-1R",
+        "\\bMTSAT-2\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > MTSAT-2",
+        "\\bHimawari-8\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Himawari > Himawari-8",
+        "\\bHimawari-9\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Himawari > Himawari-9",
+        "\\bFY-2[A-H]\\b -> 2 match(es): Space-based Platforms > Earth Observation Satellites > FengYun-2 > FY-2D",
+        "\\bINSAT-3D\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Indian National Satellite",
+        "\\bINSAT-3DR\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Indian National Satellite",
+        "\\bINSAT-3DS\\b -> 1 match(es): Space-based Platforms > Earth Observation Satellites > Indian National Satellite",
+        "\\bGEO-KOMPSAT -> 1 match(es): Space-based Platforms > Earth Observation Satellites > GEO-KOMPSAT-2B",
+        "\\bElektro-L N[1-5]\\b -> 2 match(es): Space-based Platforms > Earth Observation Satellites > Elektro-L > Elektro-L N1",
+        "\\bDSCOVR\\b -> 1 match(es): Space-based Platforms > Solar/Space Observation Satellites > DSCOVR"
+      ],
+      "missing": [
+        "\\bGeoXO\\b",
+        "\\bMTG-I1\\b",
+        "\\bMTG-I2\\b",
+        "\\bMTG-S1\\b",
+        "\\bHimawari-10\\b",
+        "\\bFY-4[A-C]\\b",
+        "\\bGK-?2A\\b",
+        "\\bGK-?2B\\b",
+        "\\bGK-?5\\b",
+        "\\bCheollian",
+        "\\bGOMS-1\\b",
+        "\\bArktika-M\\b",
+        "\\bTEMPO\\b"
+      ]
+    },
+    "instruments": {
+      "found": [
+        "\\bABI\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bAHI\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bAMI\\b -> 1 match(es): Earth Remote Sensing Instruments > Active Remote Sensing > Imaging Radars > AMI",
+        "\\bFCI\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bIRS\\b -> 3 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Photon/Optical Detec",
+        "\\bGHIS\\b -> 1 match(es): In Situ/Laboratory Instruments > Magnetic/Motion Sensors > Accelerometers > GHIS",
+        "\\bGLM\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Photon/Optical Detec",
+        "\\bSEVIRI\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bMVIRI\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bMSU-GS\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bVISSR\\b -> 3 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bVAS\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Profilers/Sounders >",
+        "\\bJAMI\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bGEMS\\b -> 1 match(es): Earth Remote Sensing Instruments > Passive Remote Sensing > Spectrometers/Radiom",
+        "\\bSUVI\\b -> 1 match(es): Solar/Space Observing Instruments > Ultraviolet Instruments > SUVI-GOESR",
+        "\\bEXIS\\b -> 2 match(es): Solar/Space Observing Instruments > Ultraviolet Instruments > EXIS-EUVS-GOESR",
+        "\\bSEISS\\b -> 1 match(es): Solar/Space Observing Instruments > Particle Detectors > SEISS-GOESR"
+      ],
+      "missing": [
+        "\\bAGRI\\b",
+        "\\bGHI\\b",
+        "\\bGIIRS\\b",
+        "\\bGXS\\b",
+        "\\bGXI\\b",
+        "\\bGKMI\\b",
+        "\\bLMI\\b",
+        "\\bS-VISSR\\b",
+        "\\bGOCI-II\\b",
+        "\\bCCOR-1\\b",
+        "\\bKSEM\\b",
+        "\\bGGAK",
+        "\\bSentinel-4\\b"
+      ]
+    },
+    "ProjectionName": {
+      "found": [],
+      "missing": [
+        "geostationary",
+        "geos",
+        "cgms",
+        "normalized geostationary"
+      ]
+    },
+    "DataFormat": {
+      "found": [
+        "\\bBUFR\\b -> 1 match(es): BUFR",
+        "\\bGRIB -> 2 match(es): GRIB1",
+        "\\bZarr\\b -> 1 match(es): Zarr",
+        "\\bCOG\\b -> 1 match(es): COG",
+        "\\bNetCDF\\b -> 5 match(es): NetCDF",
+        "\\bHDF5\\b -> 1 match(es): HDF5"
+      ],
+      "missing": [
+        "\\bHRIT\\b",
+        "\\bLRIT\\b",
+        "\\bGRB\\b",
+        "\\bGVAR\\b",
+        "Cloud Optimized",
+        "\\bHSD\\b"
+      ]
+    },
+    "providers": {
+      "found": [
+        "\\bMOSDAC\\b -> 1 match(es): GOVERNMENT AGENCIES-NON-US > INDIA > IN/ISRO > IN/ISRO/MOSDAC > http://www.mosda",
+        "\\bROSHYDROMET\\b -> 1 match(es): GOVERNMENT AGENCIES-NON-US > RUSSIA > RU/ROSHYDROMET/FERHRI > http://www.ferhri.",
+        "\\bEUMETSAT\\b -> 4 match(es): GOVERNMENT AGENCIES-NON-US > GERMANY > DE/EUMETSAT > http://www.eumetsat.int/web",
+        "\\bJMA\\b -> 3 match(es): GOVERNMENT AGENCIES-NON-US > JAPAN > JP/JMA > http://www.kishou.go.jp/",
+        "\\bCMA\\b -> 1 match(es): GOVERNMENT AGENCIES-NON-US > CHINA > CN/FENGYUN > http://satellite.cma.gov.cn/po"
+      ],
+      "missing": [
+        "\\bKASA\\b",
+        "\\bNSMC\\b",
+        "\\bNMSC\\b",
+        "\\bPLANETA\\b",
+        "\\bKMA\\b",
+        "\\bIMD\\b"
+      ]
+    }
+  }
+}

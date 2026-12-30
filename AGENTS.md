@@ -89,8 +89,8 @@ subagents report them with exact URLs/UUIDs/evidence to the coordinator, who rec
 6. **Zero grounding redirect URLs**: Never write `vertexaisearch.cloud.google.com/grounding-api-redirect/...` into any file. Always resolve and cite canonical URLs.
 7. **Every chapter/appendix media block**: `index.qmd`, every chapter (Ch. 00, Ch. 1–17), and Appendices A–D MUST end with `## Further Reading, Wikipedia, and Video Resources` containing:
    - At least **2 scholarly primary citations** (`[@key]`),
-   - At least **2 verified `https://en.wikipedia.org/wiki/...` links** (**3+** for numbered chapters, mapped to sections), and
-   - At least **1 verified `https://www.youtube.com/watch?v=...` link** (verified via YouTube oEmbed, annotated with channel and year).
+   - **Section-mapped verified `https://en.wikipedia.org/wiki/...` links** (**3+** for numbered chapters and Ch. 00, explicitly mapping every content section to relevant Wikipedia articles), and
+   - At least **1–2 verified `https://www.youtube.com/watch?v=...` links** (verified via YouTube oEmbed, annotated with exact oEmbed `author_name` channel and year, diverse across the 7 fleets).
 8. **Bibliography workflow**: Authors write per-chapter BibTeX files in `bib/chXX.bib` (or `bib/appX.bib`). Only the coordinator runs `python3 scripts/merge_bib.py` to compile `references.bib`.
 
 ---
