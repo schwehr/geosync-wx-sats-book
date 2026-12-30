@@ -15,7 +15,7 @@ An academic, beginner-to-expert Quarto reference book covering the entirety of w
 | **HTML edition** | **24** `.html` pages | `_book/index.html` (+ chapters, appendices, and 12 synced figures) |
 | **PDF edition** | **606 pages** (~9.3 MiB) | `_book/geosync-weather-sats.pdf` (Letter, `LuaHBTeX 1.24.0`, `scrbook`, zero `??` refs) |
 | **Bibliography** | **521** unique entries | **249** Crossref-verified unique DOIs compiled from **23** `bib/*.bib` files |
-| **NASA GCMD KMS v25.5** | **1,183** verified links | **407** unique `(scheme, uuid)` pairs validated against **14,130** concepts (11 schemes) |
+| **NASA GCMD KMS v25.5** | **1,337** verified links | **461** unique `(scheme, uuid)` pairs validated against **14,130** concepts (11 schemes) |
 | **Live CelesTrak catalog** | **87** SATCAT / **47** TLEs | `data/satcat_geo_weather.json` & `data/tle_geo_weather.txt` (1966–2026, incl. Alpha-5 `MTG-I2`) |
 | **Reproducible code & figures** | **12** Python + **1** GEE JS | **9,347** lines in `code/`, **1,417** lines in `scripts/`, **12** publication PNG figures |
 | **Offline test suite** | **14/14** passing | `tests/test_code_examples.py` (zero live network or cloud credentials required) |
