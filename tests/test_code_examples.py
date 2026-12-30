@@ -219,3 +219,70 @@ def test_ch07_sounding_weighting_functions():
     assert abs(mod.gsics_double_difference(250.35, 250.10, 249.80, 249.70) - 0.15) < 1e-9
     assert len(mod.SOUNDING_INSTRUMENT_CATALOG) == 9
     assert (ROOT / "figures" / "fig07_sounding_weighting_functions.png").exists()
+
+
+def test_ch10_geo_projection_and_parallax():
+    import numpy as np
+
+    mod = _load_module(
+        "code/ch10_geo_projection_and_parallax.py",
+        "ch10_geo_projection_and_parallax",
+    )
+    assert len(mod.FLEET_PROJECTION_PARAMS) == 9
+
+    # Geodetic <-> geocentric latitude round-trip
+    for lat in (-60.0, -34.6, 0.0, 25.8, 45.0, 60.0):
+        lat_c = mod.geodetic_to_geocentric_lat(lat)
+        assert abs(mod.geocentric_to_geodetic_lat(lat_c) - lat) < 1e-12
+    assert abs(mod.geodetic_to_geocentric_lat(0.0)) < 1e-12
+
+    # ECEF round-trip
+    x, y, z = mod.geodetic_to_ecef(39.74, -104.99, alt_m=1609.0)
+    lat2, lon2, alt2 = mod.ecef_to_geodetic(x, y, z)
+    assert abs(lat2 - 39.74) < 1e-9
+    assert abs(lon2 - (-104.99)) < 1e-9
+    assert abs(alt2 - 1609.0) < 1e-4
+
+    # Forward <-> inverse round-trip for both sweep='x' and sweep='y'
+    test_pts = [(0.0, -75.2), (25.76, -80.19), (39.74, -104.99), (47.61, -122.33), (-34.60, -58.38)]
+    for sweep in ("x", "y"):
+        for lat, lon in test_pts:
+            xr, yr = mod.geo_forward(lat, lon, lon_0_deg=-75.2, sweep=sweep)
+            rlat, rlon = mod.geo_inverse(xr, yr, lon_0_deg=-75.2, sweep=sweep)
+            assert abs(rlat - lat) < 1e-6
+            assert abs(rlon - lon) < 1e-6
+
+    # CGMS col/row <-> radians round-trip
+    c, r = mod.cgms_radians_to_col_row(0.02, -0.03, 1856.0, 1856.0, 13642337.0, 13642337.0)
+    xr2, yr2 = mod.cgms_col_row_to_radians(c, r, 1856.0, 1856.0, 13642337.0, 13642337.0)
+    assert abs(xr2 - 0.02) < 1e-12 and abs(yr2 - (-0.03)) < 1e-12
+
+    # Off-Earth and beyond-horizon guards
+    sx, sy = mod.geo_inverse(0.18, 0.18, lon_0_deg=-75.2, sweep="x")
+    assert np.isnan(sx) and np.isnan(sy)
+    ax, ay = mod.geo_forward(61.2, -149.9, lon_0_deg=-75.2, sweep="x")
+    assert np.isnan(ax) and np.isnan(ay)
+
+    # sweep='x' vs sweep='y' mismatch: 0 km at nadir, >25 km at Seattle
+    nadir = mod.sweep_axis_mismatch_km(0.0, -75.2, lon_0_deg=-75.2)
+    miami = mod.sweep_axis_mismatch_km(25.76, -80.19, lon_0_deg=-75.2)
+    seattle = mod.sweep_axis_mismatch_km(47.61, -122.33, lon_0_deg=-75.2)
+    assert nadir["error_km"] < 1e-6
+    assert 1.3 < miami["error_km"] < 1.7
+    assert 25.5 < seattle["error_km"] < 28.0
+
+    # Viewing geometry & foreshortening
+    vg_nadir = mod.viewing_geometry_and_footprint(0.0, -75.2, lon_0_deg=-75.2)
+    vg_denver = mod.viewing_geometry_and_footprint(39.74, -104.99, lon_0_deg=-75.2)
+    assert vg_nadir["visible"] is True and abs(vg_nadir["area_factor"] - 1.0) < 1e-4
+    assert vg_denver["visible"] is True and vg_denver["area_factor"] > 1.5
+
+    # Cloud-top parallax forward & exact inverse round-trip
+    pf = mod.cloud_parallax_forward(25.76, -80.19, 15.0, lon_0_deg=-75.2)
+    pc = mod.cloud_parallax_correct(pf["lat_app_deg"], pf["lon_app_deg"], 15.0, lon_0_deg=-75.2)
+    assert 8.0 < pf["shift_km"] < 10.0
+    assert abs(pc["lat_true_deg"] - 25.76) < 1e-6
+    assert abs(pc["lon_true_deg"] - (-80.19)) < 1e-6
+
+    assert (ROOT / "figures" / "fig10_geo_projection_and_foreshortening.png").exists()
+    assert (ROOT / "figures" / "fig10_cloud_parallax_geometry.png").exists()

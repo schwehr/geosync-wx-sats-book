@@ -26,6 +26,11 @@ book:
       chapters:
         - chapters/06-optical-imagers-mechanics-optics-detectors.qmd
         - chapters/07-hyperspectral-sounders-lightning-space-weather-air-quality.qmd
+    - part: "Part IV: Communications, Ground Segment, Operations, and Geolocation"
+      chapters:
+        - chapters/08-communications-protocols-and-ground-stations.qmd
+        - chapters/09-operations-planning-ground-processing-software.qmd
+        - chapters/10-geolocation-inr-and-map-projections.qmd
 
 bibliography: references.bib
 cite-method: citeproc

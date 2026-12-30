@@ -1,0 +1,459 @@
+# Image Geolocation, Navigation, and Map Projections {#sec-ch10}
+
+A calibrated radiance array without accurate geometry is merely a grid of bright and dark numbers floating in space. Before a meteorologist can overlay an infrared thunderstorm anvil onto a Doppler weather radar echo, before a wildfire analyst can dispatch engines to a single $3.9\;\mu\mathrm{m}$ hot pixel, and before a numerical weather prediction (NWP) assimilation system can extract an atmospheric motion vector (AMV) from two frames taken ten minutes apart, every single pixel must be mapped onto Earth's curved, flattened surface with sub-kilometer fidelity.
+
+In geostationary Earth orbit (GEO), achieving that mapping is deceptively subtle. A satellite hovering $35{,}786\;\mathrm{km}$ above the equator appears motionless to a casual observer, yet in reality it drifts tens of kilometers every day in an inclined figure-eight orbit, rocks by tens of microradians as its solar wings expand and contract in sunlight, and views a curved oblate planet at oblique angles where a single pixel stretches nearly fourfold in area toward high latitudes and a $15\;\mathrm{km}$-tall cumulonimbus top appears displaced by more than $20\;\mathrm{km}$ toward the horizon. Worse still, two superficially identical software definitions of the normalized geostationary projection (`sweep='x'` vs. `sweep='y'`) agree to zero meters at nadir—lulling analysts into false confidence—while diverging by **$16$–$27\;\mathrm{km}$** across mid-latitude weather corridors.
+
+This chapter builds geostationary geolocation from first principles: starting with ellipsoidal geodesy and spacecraft coordinate frames, progressing through Image Navigation and Registration (INR) systems across all seven sovereign weather fleets, deriving the exact Coordination Group for Meteorological Satellites (CGMS) and Geostationary Operational Environmental Satellite-R (GOES-R) forward and inverse projection equations, exposing the infamous `sweep='x'` versus `sweep='y'` software trap, quantifying limb foreshortening and 3-D cloud-top parallax correction, and concluding with resampling tradeoffs and an offline-reproducible Python implementation (`code/ch10_geo_projection_and_parallax.py`).
+
+---
+
+## First-Principles Primer: Earth Shape, Coordinate Frames, and Seeing a Curved Planet {#sec-ch10-primer}
+
+### Geodesy Essentials: WGS84, GRS80, Geocentric vs. Geodetic Latitude
+
+If Earth were a perfect sphere, every plumb line dropped from a surveyor's hand would point straight toward the planet's center of mass. Because Earth rotates once every sidereal day, centrifugal acceleration bulges the equator outward by **$21.385\;\mathrm{km}$** relative to the poles, flattening the planet into an **oblate spheroid** (an ellipse of revolution spun about its polar axis) [@ch10_moritz2000; @ch10_nga_wgs84]. Ignoring that $0.335\%$ oblateness in geostationary navigation shifts mid-latitude coastlines by more than **$21\;\mathrm{km}$**—over ten full infrared pixels on modern imagers!
+
+Satellite agencies therefore anchor geolocation to a mathematical **reference ellipsoid** defined by two parameters: the equatorial semi-major axis $a$ ($\mathrm{m}$) and either the polar semi-minor axis $b$ ($\mathrm{m}$) or the inverse flattening $1/f$ (dimensionless). Two modern geodetic standards dominate global weather satellite archives:
+
+- **World Geodetic System 1984 (WGS84)**: Maintained by the U.S. National Geospatial-Intelligence Agency (NGA) and used by the Global Positioning System (GPS), Meteosat Third Generation (MTG), Himawari-8/9, Fengyun-4 (FY-4), Geostationary Korea Multi-Purpose Satellite-2A (GK-2A), and Indian National Satellite-3D/3DR/3DS (INSAT-3D/3DR/3DS) [@ch10_nga_wgs84]:
+  $$a = 6{,}378{,}137.0\;\mathrm{m}, \qquad \frac{1}{f} = 298.257223563, \qquad b = a(1 - f) = 6{,}356{,}752.314245\;\mathrm{m}.$$
+- **Geodetic Reference System 1980 (GRS80)**: Adopted by the International Union of Geodesy and Geophysics (IUGG) and encoded natively in National Oceanic and Atmospheric Administration (NOAA) GOES-R Level 1b (L1b) NetCDF metadata [@ch10_moritz2000; @ch10_goesr_pug_vol3]:
+  $$a = 6{,}378{,}137.0\;\mathrm{m}, \qquad \frac{1}{f} = 298.257222101, \qquad b = a(1 - f) = 6{,}356{,}752.314140\;\mathrm{m}.$$
+
+Notice how remarkably close WGS84 and GRS80 are: their semi-major axes are identical, and their semi-minor axes differ by only **$0.105\;\mathrm{mm}$**—completely negligible compared to $500\;\mathrm{m}$ satellite pixels. By contrast, older CGMS Low/High Rate Information Transmission (LRIT/HRIT) specifications—still retained by Meteosat Second Generation (MSG) Spinning Enhanced Visible and Infra-Red Imager (SEVIRI) and Russian Elektro-L Multispectral Scanning Unit–Geostationary (MSU-GS) HRIT headers—use a legacy CGMS/EUMETSAT ellipsoid with $a = 6{,}378{,}169.0\;\mathrm{m}$ and $b = 6{,}356{,}583.8\;\mathrm{m}$ [@ch08_cgms03_xrit], differing from WGS84 by $32\;\mathrm{m}$ at the equator and $168.5\;\mathrm{m}$ at the poles. *(Next-generation GEO programs—NOAA's rebaselined **GeoXO** [preliminary 2032+ target], JMA's **Himawari-10** `GHMI`/`GHMS` [preliminary FY 2030 target], and KMA's **GK-5** [preliminary 2031 target]—target sub-kilometer Fixed-Grid INR as preliminary baselines as of 2026.)* Mixing ellipsoids without propagating the exact $(a, b)$ metadata introduces subtle sub-pixel shifts near high-latitude limbs.
+
+From $(a, b)$ follow the **first eccentricity squared** $e^2$ and **prime vertical radius of curvature** $N(\phi)$:
+
+$$
+f = \frac{a - b}{a}, \qquad e^2 = 1 - \frac{b^2}{a^2} = 2f - f^2, \qquad N(\phi) = \frac{a}{\sqrt{1 - e^2\sin^2\phi}},
+$$
+
+where $f$ is the geometric flattening (dimensionless), $e^2$ is the first eccentricity squared (dimensionless, $\approx 6.69438 \times 10^{-3}$ for WGS84), $N(\phi)$ is the distance along the surface normal from the ellipsoid surface to the polar rotation axis ($\mathrm{m}$), and $\phi$ is **geodetic latitude** ($\mathrm{rad}$).
+
+Every map, Global Navigation Satellite System (GNSS) receiver, and meteorological archive reports **geodetic latitude** ($\phi$): the angle between the equatorial plane and the *outward normal* to the reference ellipsoid. By contrast, orbital mechanics and 3-D vector ray intersections naturally encounter **geocentric latitude** ($\phi_c$): the angle between the equatorial plane and the radial line drawn from Earth's center of mass to the surface point. Because the outward normal of a flattened ellipse misses the origin everywhere except at the equator ($\phi = 0^\circ$) and poles ($\phi = \pm 90^\circ$), the two latitudes are linked strictly by
+
+$$
+\tan\phi_c = \frac{b^2}{a^2}\tan\phi = (1 - e^2)\tan\phi,
+$$
+
+where $\phi_c$ is geocentric latitude ($\mathrm{rad}$) and $\phi$ is geodetic latitude ($\mathrm{rad}$). At $\phi = 45.000^\circ\;\mathrm{N}$, `geodetic_to_geocentric_lat()` in `code/ch10_geo_projection_and_parallax.py` yields $\phi_c = 44.807577^\circ\;\mathrm{N}$—a difference of **$0.1924^\circ$ ($11.55\;\mathrm{arcmin}$, or $21.38\;\mathrm{km}$ along the meridian)**! Geostationary spacecraft sit above the equatorial plane where $\phi = \phi_c = 0^\circ$ for an ideal zero-inclination orbit, so the nominal sub-satellite point has identical geodetic and geocentric latitude; however, every off-equator target pixel and every inclined-orbit sub-satellite point *must* convert rigorously between $\phi$ and $\phi_c$.
+
+Finally, **geodetic altitude** ($h_{\mathrm{alt}}$, meters above the reference ellipsoid) differs from **mean sea level (orthometric) elevation** ($H_{\mathrm{MSL}}$) by the **geoid undulation** $N_{\mathrm{geoid}}$ (ranging from $-106\;\mathrm{m}$ south of India to $+85\;\mathrm{m}$ near Iceland). At GEO viewing angles, a $100\;\mathrm{m}$ geoid difference produces at most a $\sim 150\;\mathrm{m}$ horizontal shift at $55^\circ$ zenith angle, so operational GEO geolocation works directly on the smooth reference ellipsoid while high-resolution mountain terrain correction incorporates digital elevation models (DEMs) referenced to the ellipsoid [@ch10_altamimi2023].
+
+**NASA GCMD Keywords:** [GEODETICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/5498572c-aaed-4c08-8aad-8b297057e9c9) · [ELLIPSOID CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/bc640e63-70c1-4228-b2dc-6aa1ac6edfa6) · [GEOID CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/6bbbf7b0-434b-4dbc-9fe8-e5e31fe99614) · [GLOBAL COORDINATE REFERENCE SYSTEM](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/e0a2edbb-8a94-4f47-918a-fe9f93aba5f4)
+
+### Orbital, Attitude, and Sensor Coordinate Frames
+
+Turning a detector sample time and scan-mirror encoder reading into a latitude and longitude on Earth requires chaining together a sequence of rigid 3-D coordinate rotations from deep space down to the silicon focal plane [@ch01_montenbruck2000; @ch01_vallado2013]:
+
+1. **Earth-Centered Inertial (ECI / J2000 / GCRF)**: Origin at Earth's center of mass, $+Z$ aligned with the mean celestial pole of epoch J2000.0 (January 1, 2000, 12:00 Terrestrial Time), $+X$ pointing toward the mean vernal equinox, and $+Y$ completing the right-handed triad. Star trackers measure spacecraft attitude directly against fixed catalog stars in ECI, and orbital perturbation propagators integrate gravitational and solar-radiation-pressure forces in ECI.
+2. **Earth-Centered, Earth-Fixed (ECEF / ITRF2020)**: Shares Earth's center of mass with ECI, but rotates rigidly with the solid planet ($+X$ passing through $0^\circ$ latitude, $0^\circ$ longitude on the International Reference Meridian; $+Z$ through the Conventional Terrestrial Pole; $+Y$ through $0^\circ\;\mathrm{N}, 90^\circ\;\mathrm{E}$) [@ch10_altamimi2023]. Converting from ECI to ECEF applies precision Earth orientation parameters—precession, nutation, Earth rotation angle (sidereal time $\mathrm{UT1}-\mathrm{UTC}$), and polar motion—whose neglect at GEO altitude would drift longitude by roughly $465\;\mathrm{m}$ for every second of $\mathrm{UT1}$ timing error!
+3. **Local Vertical, Local Horizontal (LVLH) / Orbital Frame**: Origin at the satellite center of mass. By aerospace convention, $+Z_{\mathrm{LVLH}}$ (yaw axis) points nadir toward Earth's center, $+X_{\mathrm{LVLH}}$ (roll axis) aligns with the orbital velocity vector (eastward in GEO), and $+Y_{\mathrm{LVLH}}$ (pitch axis) points southward along the negative orbit normal ($\hat{\mathbf{y}} = \hat{\mathbf{z}} \times \hat{\mathbf{x}}$).
+4. **Spacecraft Body Frame (Roll, Pitch, Yaw)**: Fixed physically to the satellite bus structure. Small attitude deviations relative to LVLH are parameterized by Euler angles—**roll** (rotation about the E–W velocity axis, shifting the image North–South), **pitch** (rotation about the N–S orbit normal, shifting the image East–West), and **yaw** (rotation about nadir, twisting the Earth disk clockwise or counterclockwise). At $H_{\mathrm{GEO}} = 35{,}786\;\mathrm{km}$, just **$28\;\mu\mathrm{rad}$** ($0.0016^\circ$, or $5.8\;\mathrm{arcsec}$) of roll or pitch error shifts nadir pixels by a full **$1.0\;\mathrm{km}$**!
+5. **Instrument Optical and Scan-Mirror Frame**: Mounted to the spacecraft optical bench via thermally isolated titanium or carbon-composite flexures. High-rate optical gyroscopes (hemispherical resonator or fiber-optic gyros) and dual/triple star trackers mounted *directly on the instrument optical bench* (as on GOES-R and MTG) track attitude at $10$–$100\;\mathrm{Hz}$ to suppress structural bending between the spacecraft bus and telescope [@ch10_tan2020; @holmlund2021mtg]. Inside the imager, two mirror encoder angles $(\theta_{\mathrm{EW}}, \theta_{\mathrm{NS}})$ plus pre-launch focal-plane detector-offset tables transform each individual pixel into a unit line-of-sight vector $\hat{\mathbf{u}}_{\mathrm{ECEF}}$ pointing toward Earth.
+
+Two subtle relativistic and timing corrections complete precision GEO line-of-sight geometry. First, **light-time delay** across the $35{,}786$–$41{,}679\;\mathrm{km}$ slant range equals **$0.119$–$0.139\;\mathrm{s}$**: Earth rotates eastward by **$55$–$65\;\mathrm{m}$** at the equator between the instant a photon leaves the surface and the instant it strikes the detector. Second, **annual and orbital stellar aberration** ($\Delta\theta \approx v/c$) shifts apparent star-tracker sightlines by up to **$20.5\;\mathrm{arcsec}$** ($\sim 99\;\mu\mathrm{rad}$, equivalent to $3.5\;\mathrm{km}$ at GEO nadir!) from Earth's $29.8\;\mathrm{km\,s^{-1}}$ heliocentric velocity and an additional **$2.1\;\mathrm{arcsec}$** ($\sim 10.2\;\mu\mathrm{rad}$) from the satellite's $3.07\;\mathrm{km\,s^{-1}}$ orbital speed [@ch01_montenbruck2000]. Operational flight software removes stellar aberration rigorously before fusing star-tracker quaternions into the attitude estimator.
+
+::: {.callout-note collapse="true" title="Mathematical Deep Dive: Geodetic-to-ECEF Mapping and Ray-Tracing Rotation Chain"}
+For any target at geodetic latitude $\phi$ ($\mathrm{rad}$), longitude $\lambda$ ($\mathrm{rad}$), and ellipsoidal height $h_{\mathrm{alt}}$ ($\mathrm{m}$), its exact ECEF Cartesian coordinates $(X, Y, Z)$ ($\mathrm{m}$) are
+
+$$
+X = \bigl(N(\phi) + h_{\mathrm{alt}}\bigr)\cos\phi\cos\lambda, \qquad Y = \bigl(N(\phi) + h_{\mathrm{alt}}\bigr)\cos\phi\sin\lambda, \qquad Z = \bigl(N(\phi)(1 - e^2) + h_{\mathrm{alt}}\bigr)\sin\phi,
+$$
+
+where $N(\phi) = a/\sqrt{1 - e^2\sin^2\phi}$ ($\mathrm{m}$) is the prime vertical radius of curvature and $e^2 = 1 - (b/a)^2$ (dimensionless). The inverse mapping $(X, Y, Z) \rightarrow (\phi, \lambda, h_{\mathrm{alt}})$ sets $p = \sqrt{X^2 + Y^2}$, $\lambda = \mathrm{atan2}(Y, X)$, initializes $\phi^{(0)} = \mathrm{atan2}\bigl(Z, p(1 - e^2)\bigr)$, and iterates
+
+$$
+\phi^{(k+1)} = \mathrm{atan2}\!\left(Z + e^2 N(\phi^{(k)})\sin\phi^{(k)},\; p\right), \qquad h_{\mathrm{alt}} = \frac{p}{\cos\phi} - N(\phi),
+$$
+
+converging to better than $10^{-13}\;\mathrm{rad}$ ($< 1\;\mu\mathrm{m}$) in $5$–$6$ iterations (implemented in `ecef_to_geodetic()` in `code/ch10_geo_projection_and_parallax.py`). To map a raw detector sightline $\hat{\mathbf{u}}_{\mathrm{det}}$ to ECEF, the ground navigation processor multiplies four orthogonal $3\times 3$ rotation matrices:
+
+$$
+\hat{\mathbf{u}}_{\mathrm{ECEF}}(t) = \mathbf{R}_{\mathrm{ECI}\to\mathrm{ECEF}}(t)\,\mathbf{R}_{\mathrm{body}\to\mathrm{ECI}}(t)\,\mathbf{R}_{\mathrm{inst}\to\mathrm{body}}(\Delta T)\,\mathbf{R}_{\mathrm{mirror}}\bigl(\theta_{\mathrm{EW}}(t), \theta_{\mathrm{NS}}(t)\bigr)\,\hat{\mathbf{u}}_{\mathrm{det}},
+$$
+
+where $\mathbf{R}_{\mathrm{inst}\to\mathrm{body}}(\Delta T)$ explicitly tracks diurnal thermoelastic alignment drift as a function of solar azimuth and optical-bench temperature $\Delta T$ ($\mathrm{K}$).
+:::
+
+**NASA GCMD Keywords:** [ATTITUDE CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/edbca82e-9396-4842-ad91-18c0000b2741) · [ORBITAL POSITION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/e72ba365-ea43-42ef-acd1-05ac5c46f29a) · [COORDINATE REFERENCE SYSTEM](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/14b19e68-0fb3-43b1-a102-537c4e33c338) · [VIEWING GEOMETRY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/d622004f-e155-4af3-87c5-61b3a4b87692)
+
+---
+
+## Image Navigation and Registration (INR) {#sec-ch10-inr}
+
+### Historical Evolution: Spin-Stabilized Landmarking to Fixed-Grid Resampling
+
+In satellite engineering, **navigation** means knowing the absolute latitude and longitude on Earth's surface corresponding to every pixel, whereas **registration** means holding that location rock-steady across spectral channels (*channel-to-channel registration*, CCR), across adjacent swaths within one scan (*within-frame registration*), and from one image frame to the next (*frame-to-frame registration*, FFR) [@ch10_kamel1996; @ch10_tan2020]. Together, the closed-loop hardware, flight software, and ground processing pipelines that guarantee both properties form the **Image Navigation and Registration (INR)** system.
+
+Geostationary INR evolved through three distinct architectural generations over sixty years:
+
+1. **Spin-stabilized edge sensing and manual landmarking (1966–1994; ATS, SMS/GOES-1–7, GMS-1–5, MFG, FY-2)**: Early drum-shaped spinners swept East–West automatically at $100\;\mathrm{rpm}$ using Earth-horizon infrared bolometers and Sun-pulse sensors to trigger each scan line. Because orbital inclination drifted up to $\pm 1^\circ$–$5^\circ$ and spin-axis attitude tilted slightly each day, consecutive images wobbled noticeably when looped. Ground operators overlaid predicted coastline vectors onto visible imagery and manually clicked recognizable coastal **landmarks** (capes, islands, lakes) to fit daily orbit and attitude corrections, yielding typical absolute navigation errors of **$4$–$10\;\mathrm{km}$** (and occasionally worse after maneuvers) [@ch01_soop1994; @ch04_schmetz2002].
+2. **Active three-axis Image Motion Compensation (IMC) and raw-grid navigation (1994–2015; GOES-8–15, MTSAT-1R/2, COMS-1, INSAT-3D)**: Moving to three-axis spacecraft eliminated the $100\;\mathrm{rpm}$ spin flywheel, exposing the imager to severe diurnal thermoelastic bending as the Sun swept around the bus over $24\;\mathrm{hours}$. Pioneered by Ahmed Kamel and Space Systems/Loral for GOES-I (GOES-8), the **Image Motion Compensation (IMC)** system uploaded a 24-hour Fourier harmonic model of predicted orbit and thermal attitude errors directly to the spacecraft; the imager's scan mirror continuously added tiny closed-loop micro-offsets in real time while scanning, while simultaneously interleaving star sightings through the imager's *own* visible detector array to lock attitude without separate optical-bench drift [@ch10_kamel1996; @ch10_kelly1996]. Even so, GOES-8–15 delivered pixels in a drifting **GVAR (GOES Variable)** raw scan grid whose exact latitude/longitude shifted slightly with every frame, achieving $4$–$6\;\mathrm{km}$ ($3\sigma$) daytime navigation accuracy. Meanwhile, EUMETSAT's spin-stabilized **MSG SEVIRI** (2002–present) pioneered **Level 1.5 rectification**: rather than leaving users to untangle raw spin wobble, EUMETSAT's ground segment resampled every 15-minute scan onto an ideal, stationary **normalized geostationary grid** centered strictly on $0^\circ$ longitude [@ch04_schmetz2002].
+3. **Real-time Fixed-Grid resampling with optical-bench star trackers (2014–2026+; Himawari-8/9, GOES-R, FY-4, GK-2A, MTG-I)**: Modern third-generation systems fuse both innovations. On GOES-16 through GOES-19, star trackers and inertial measurement units (IMUs) bolt directly onto the Advanced Baseline Imager (ABI) and Geostationary Lightning Mapper (GLM) optical bench; **Ground System / Product Generation System (GS/PGS)** software solves a continuous Kalman / maximum-likelihood orbit-and-attitude state estimator fed by real-time spacecraft ranging, star-tracker quaternions, and automated visible/infrared coastal landmark chips [@ch06_kalluri2018; @ch10_gibbs2020; @ch10_tan2020]. Within seconds of downlink, Level 1b processing resamples every raw detector sample onto a mathematically immutable **Fixed Grid** viewed from an idealized virtual satellite frozen at exact nominal longitude (e.g., $75.2^\circ\;\mathrm{W}$ for GOES-East, $137.0^\circ\;\mathrm{W}$ for GOES-West, $0.0^\circ$ for MTG-I1, $140.7^\circ\;\mathrm{E}$ for Himawari-9) and exact equatorial altitude [@schmit2017abi; @bessho2016himawari; @holmlund2021mtg]. Consequently, pixel `(row, col)` represents the *exact same geographic point on Earth* ten minutes later, ten days later, and ten years later—transforming cloud-tracking winds, surface-albedo climatologies, and wildfire change detection.
+
+**NASA GCMD Keywords:** [GEOLOCATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/7a0ab5f9-2317-4217-a081-8d4a46eb5334) · [IMAGE PROCESSING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/4698858b-bf39-4a2c-9713-e41757739eff) · [CALIBRATION/VALIDATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/4f938731-d686-4d89-b72b-ff60474bb1f0) · [MULTISPECTRAL IMAGERY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/8cea15de-b376-433f-9306-95e3169a0141)
+
+### Error Budgets, Thermal Distortion, and Automated Landmark Verification
+
+Holding a $500\;\mathrm{m}$ visible pixel steady from $35{,}786\;\mathrm{km}$ away is equivalent to reading a coin from $1{,}800\;\mathrm{km}$ without letting the telescope jitter by more than a fraction of its width. Every GEO INR error budget allocates tolerances across six physical disturbance channels [@ch10_tan2020; @ch10_gibbs2020; @ch05_lyu2017]:
+
+1. **Orbit determination uncertainty**: Classical two-way S/X-band radio ranging yields GEO position accuracy of $50$–$200\;\mathrm{m}$ along-track and cross-track; modern GPS/GNSS weak-signal side-lobe receivers (flying on GOES-R and MTG) and Satellite Laser Ranging (SLR, demonstrated on GK-2A) tighten 3-D ephemeris errors to tens of meters—contributing less than $1\;\mu\mathrm{rad}$ to pointing error [@ch05_oh2018; @holmlund2021mtg].
+2. **Diurnal thermoelastic distortion**: As the Sun orbits the spacecraft once every $24\;\mathrm{hours}$, differential solar heating across the bus, sunshields, and telescope baffles twists the mounting angle between star trackers and the imager boresight by **$50$–$300\;\mu\mathrm{rad}$** ($1.8$–$10.7\;\mathrm{km}$ uncorrected). Ground INR filters continuously estimate smooth diurnal Fourier or spline misalignment harmonics—with the sharpest transients occurring during vernal and autumnal **eclipse seasons**, when Earth's shadow abruptly plunges the telescope exterior from $+100^\circ\;\mathrm{C}$ to $-150^\circ\;\mathrm{C}$ over $70\;\mathrm{minutes}$ [@ch10_gibbs2020; @ch04_schmetz2002].
+3. **High-frequency attitude jitter**: Reaction-wheel bearing imbalances, solar-array drive stepping, and active pulse-tube cryocooler compressors inject micro-vibrations at $1$–$200\;\mathrm{Hz}$. While low-frequency drift ($< 1\;\mathrm{Hz}$) is removed during ground resampling, high-frequency jitter above the detector integration rate blurs the Modulation Transfer Function (MTF) and creates sub-pixel line-to-line waviness [@ch05_lyu2017].
+4. **Scan-mirror mechanism hysteresis and encoder nonlinearity**: Even silicon-carbide flex-pivot mirrors exhibit tiny microradian repeatability hysteresis between west-to-east and east-to-west bidirectional swaths, requiring continuous swath-seam matching.
+5. **Station-keeping thruster transients**: East–West and North–South momentum dumps and orbital station-keeping burns impart abrupt angular accelerations; modern buses like GOES-R and FY-4 maintain **imaging through station-keeping** using high-rate attitude feed-forward compensation, whereas older platforms paused imaging or suffered $10$–$30\;\mathrm{minute}$ INR recovery transients [@ch05_lyu2017; @schmit2017abi].
+6. **Solar glare and star-tracker blinding**: Around local satellite midnight near equinoxes, sunlight skimming Earth's limb can blind one star tracker head or inject stray light into visible landmark templates, forcing seamless handover to redundant star trackers and gyro propagation.
+
+To verify INR performance independently of spacecraft telemetry, every major agency operates an **automated landmark verification** pipeline—exemplified by NOAA/NASA's **INR Performance Assessment Tool Set (IPATS)** [@ch10_tan2020] and Chiba University's terrestrial validation suite for Himawari-8 [@ch10_yamamoto2020]. Hundreds of cloud-free high-contrast coastal and island reference chips (derived from $30\;\mathrm{m}$ Landsat mosaics projected into the satellite's native Fixed Grid) are cross-correlated via sub-pixel normalized cross-correlation against every incoming visible and thermal infrared full-disk image. Measuring shifts between consecutive frames verifies FFR, comparing bands verifies CCR, and correlating coastlines in the $3.9\;\mu\mathrm{m}$ and $10.3$–$11.2\;\mu\mathrm{m}$ windows verifies nighttime navigation when visible bands go dark [@ch10_tan2020; @ch10_carr2020glm].
+
+| Fleet & Primary Imager | Agency | Navigation Accuracy Spec (at SSP) | Frame-to-Frame / Co-Registration Spec | Reported On-Orbit Performance & Architecture Notes |
+|:---|:---|:---|:---|:---|
+| **GOES-16–19** (ABI) | NOAA / NASA | **$28\;\mu\mathrm{rad}$** ($1.0\;\mathrm{km}$, $3\sigma$) | FFR **$28\;\mu\mathrm{rad}$** ($1.0\;\mathrm{km}$, $3\sigma$); CCR **$28\;\mu\mathrm{rad}$** ($1.0\;\mathrm{km}$) | Typically $< 10$–$18\;\mu\mathrm{rad}$ ($0.35$–$0.65\;\mathrm{km}$, $3\sigma$) via optical-bench star trackers + real-time Fixed Grid resampling [@ch10_tan2020; @ch10_gibbs2020]. |
+| **MTG-I1/I2** (FCI) | EUMETSAT / ESA | **$250\;\mathrm{m}$** ($\sim 7\;\mu\mathrm{rad}$, $1\sigma$ HRFI knowledge) | Sub-pixel CCR & FFR (stringent AMV/HRFI stability) | Three-axis optical-bench star trackers + GNSS receiver; L1c rectified to WGS84 Fixed Grid [@holmlund2021mtg; @ch06_durand2015]. |
+| **MSG / Meteosat-8–11** (SEVIRI) | EUMETSAT | **$3.0\;\mathrm{km}$** (1 MS pixel / 3 HRV px) | FFR **$1.2\;\mathrm{km}$** RMS; CCR **$0.6\;\mathrm{km}$** | Spin-stabilized ($100\;\mathrm{rpm}$) rectified to L1.5 CGMS grid; nominal $< 1$ MS pixel, brief post-eclipse E–W transients [@ch04_schmetz2002]. |
+| **Himawari-8/9** (AHI) | JMA | **$\le 1\;\mathrm{km}$** VIS / **$\le 2\;\mathrm{km}$** IR (target) | Sub-pixel CCR & FFR | Automated star/landmark INR; independent terrestrial checks confirm $\sim 0.4$–$1.0\;\mathrm{km}$ RMS (within $\sim 1$–$2$ VIS px) [@bessho2016himawari; @ch04_okuyama2015; @ch10_yamamoto2020]. |
+| **FY-4A/4B/4C** (AGRI) | CMA / NSMC | **$112\;\mu\mathrm{rad}$** ($3\sigma$, $\le 1$ IR px / $\sim 4\;\mathrm{km}$ design) | Sub-pixel CCR ($\sim 10$–$28\;\mu\mathrm{rad}$ on FY-4B/GHI) | Three-axis attitude motion compensation + landmark/star INR; on-orbit better than $1$ IR pixel on NOM grid [@yang2017fy4; @ch05_lyu2017]. |
+| **GK-2A** (AMI) | KMA / KARI | **$28\;\mu\mathrm{rad}$** ($1.0\;\mathrm{km}$, $3\sigma$ target) | FFR / CCR sub-pixel ($< 28\;\mu\mathrm{rad}$) | L3Harris ABI/AHI-heritage imager + SLR-validated ephemeris; on-orbit navigation $< 1\;\mathrm{km}$ (within 1 VIS/NIR pixel) [@kim2021gk2a; @ch05_oh2018]. |
+| **INSAT-3D/3DR/3DS** (Imager) | ISRO / IMD | **$\sim 2$–$4\;\mathrm{km}$** ($\le 1$ IR pixel) | Sub-pixel channel co-registration | Ground-control-point landmark matching on L1B geostationary & L1C Mercator grids; archival sub-budget tolerances partially undisclosed `[Archival gap: not reported in public primary documentation]`. |
+| **Elektro-L N2–N5** (MSU-GS) | Roshydromet / Roscosmos | Sub-pixel IR target ($\le 4\;\mathrm{km}$); bus pointing $< 0.05^\circ$ | Ground geometric rectification to CGMS grid | Ground landmark rectification aligns MSU-GS frames for AMVs and GSICS inter-calibration [@ch06_rublev2018]; formal $3\sigma$ INR error budget `[Archival gap: not reported in public primary documentation]`. |
+
+: Image Navigation and Registration (INR) accuracy specifications and on-orbit characteristics across the seven global geostationary weather satellite constellations (status as of December 30, 2026). SSP = Sub-Satellite Point; FFR = Frame-to-Frame Registration; CCR = Channel-to-Channel Registration. {#tbl-geo-inr-specs}
+
+**NASA GCMD Keywords:** [GEOLOCATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/7a0ab5f9-2317-4217-a081-8d4a46eb5334) · [SENSOR CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/8799f524-e313-4d2d-9428-8d672d123513) · [SHORELINE MAPPING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/3472f70b-874f-4dc5-87db-4b3ebc4b9aaa) · [ABI](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/instruments/12a671f6-d18d-405a-9ff5-432ef2b94135) · [FCI](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/instruments/032ece32-eda5-4b52-99ae-6a8005223df5)
+
+---
+
+## The CGMS Normalized Geostationary Projection (`+proj=geos`) {#sec-ch10-geos}
+
+### Exact Forward and Inverse Ellipsoidal Equations
+
+Why do weather agencies distribute native imagery in a **geostationary projection** rather than immediately warping every scan into latitude–longitude (`Plate Carrée`)? Because the geostationary view is a **vertical perspective projection** taken directly from the idealized satellite point $(H, 0, 0)$ looking down at Earth [@ch10_snyder1987; @ch08_cgms03_xrit]. Storing radiances on a regular grid of scanning angles $(x, y)$ requires only *one* minimal resampling pass from raw detector samples to Fixed Grid (preserving native detector sharpness and noise statistics), stores *zero* redundant oversampled polar pixels, and compresses cleanly because the circular Earth disk occupies $\approx 78.5\%$ of the square frame with constant fill values in the space corners.
+
+Standardized globally in **CGMS 03 (*LRIT/HRIT Global Specification*, Section 4.4)** [@ch08_cgms03_xrit], **GOES-R Product Definition and Users' Guide (PUG) Volume 3, Section 5.1.2.8** [@ch10_goesr_pug_vol3], and the open-source **PROJ** cartographic library (`+proj=geos`) [@ch10_proj_geos], the projection is completely specified by five physical constants:
+
+- Equatorial semi-major axis $r_{\mathrm{eq}} = a$ ($\mathrm{m}$) and polar semi-minor axis $r_{\mathrm{pol}} = b$ ($\mathrm{m}$),
+- Perspective point height $h$ ($\mathrm{m}$) above the equator, giving geocentric satellite distance $H = r_{\mathrm{eq}} + h$ ($\mathrm{m}$),
+- Nominal sub-satellite longitude $\lambda_0$ ($\mathrm{rad}$), and
+- **Sweep angle axis** (`sweep = 'x'` or `sweep = 'y'`), which defines the order of the two orthogonal scanning-angle rotations.
+
+Given any ground point $(\phi, \lambda)$ on the reference ellipsoid, the **forward** projection computes the 3-D vector from the satellite to that point, checks that it lies on the Earth-facing hemisphere (not hidden behind the limb), and resolves the vector into two orthogonal viewing angles $(x, y)$ in radians (with $x$ positive East and $y$ positive North). Conversely, given any pixel's scanning angles $(x, y)$, the **inverse** projection constructs a 3-D viewing ray from the satellite toward Earth and solves a closed-form quadratic equation for the nearer intersection with the reference ellipsoid—automatically flagging off-Earth deep-space corner pixels whenever the quadratic discriminant is negative.
+
+::: {.callout-note collapse="true" title="Mathematical Deep Dive: Exact Forward and Inverse WGS84/GRS80 Equations for +proj=geos"}
+Let $r_{\mathrm{eq}} = a$ ($\mathrm{m}$), $r_{\mathrm{pol}} = b$ ($\mathrm{m}$), $e^2 = 1 - (r_{\mathrm{pol}}/r_{\mathrm{eq}})^2$ (dimensionless), $h$ ($\mathrm{m}$) be `perspective_point_height`, $H = r_{\mathrm{eq}} + h$ ($\mathrm{m}$) be geocentric satellite distance, and $\Delta\lambda = \lambda - \lambda_0$ ($\mathrm{rad}$) be longitude relative to the sub-satellite meridian wrapped into $[-\pi, \pi]$.
+
+**1. Forward Transformation: $(\phi, \lambda) \rightarrow (x, y)$ (radians; PROJ meters are $X = h\,x,\; Y = h\,y$)**
+
+First convert geodetic latitude $\phi$ ($\mathrm{rad}$) to geocentric latitude $\phi_c$ ($\mathrm{rad}$) and compute the geocentric surface radius $r_c$ ($\mathrm{m}$):
+
+$$
+\phi_c = \arctan\!\left(\frac{r_{\mathrm{pol}}^2}{r_{\mathrm{eq}}^2}\tan\phi\right), \qquad r_c = \frac{r_{\mathrm{pol}}}{\sqrt{1 - e^2\cos^2\phi_c}}.
+$$
+
+In the rotated ECEF frame whose $+X$-axis points from Earth's center directly toward the satellite at $(H, 0, 0)$, the surface point lies at
+
+$$
+V_x = r_c\cos\phi_c\cos\Delta\lambda, \qquad V_y = r_c\cos\phi_c\sin\Delta\lambda, \qquad V_z = r_c\sin\phi_c, \qquad s_x = H - V_x,
+$$
+
+where $V_x, V_y, V_z, s_x$ all carry units of meters ($\mathrm{m}$). The point is visible above the ellipsoidal horizon if and only if the dot product of the outward ellipsoidal normal $(V_x/r_{\mathrm{eq}}^2, V_y/r_{\mathrm{eq}}^2, V_z/r_{\mathrm{pol}}^2)$ with the vector to the satellite $(s_x, -V_y, -V_z)$ is non-negative:
+
+$$
+s_x V_x - V_y^2 - \frac{r_{\mathrm{eq}}^2}{r_{\mathrm{pol}}^2}\,V_z^2 \ge 0.
+$$
+
+If this visibility test fails, the point lies behind Earth's limb and has no valid projection (`NaN`). For visible points, the two sweep-axis conventions yield:
+
+- **GOES-R Fixed Grid (`sweep = 'x'`)** [@ch10_goesr_pug_vol3; @ch10_proj_geos]:
+  $$x = \arctan\!\left(\frac{V_y}{\sqrt{s_x^2 + V_z^2}}\right) = \arcsin\!\left(\frac{V_y}{\sqrt{s_x^2 + V_y^2 + V_z^2}}\right), \qquad y = \arctan\!\left(\frac{V_z}{s_x}\right).$$
+- **CGMS Normalized Geostationary (`sweep = 'y'`)** [@ch08_cgms03_xrit; @ch10_proj_geos]:
+  $$x = \arctan\!\left(\frac{V_y}{s_x}\right), \qquad y = \arctan\!\left(\frac{V_z}{\sqrt{s_x^2 + V_y^2}}\right) = \arcsin\!\left(\frac{V_z}{\sqrt{s_x^2 + V_y^2 + V_z^2}}\right).$$
+
+*(Sign note: GOES-R PUG Vol. 3 writes $s_y = -V_y$, so its $\arcsin(-s_y/s)$ is algebraically identical to $\arcsin(V_y/s)$ above, with $x$ positive East and $y$ positive North.)*
+
+**2. Inverse Transformation: $(x, y) \rightarrow (\phi, \lambda)$**
+
+Construct the unit viewing ray $\mathbf{u} = (u_x, u_y, u_z)$ (dimensionless) pointing from the satellite at $(H, 0, 0)$ toward Earth:
+
+- For **`sweep = 'x'`**: $u_x = -\cos x\cos y,\quad u_y = \sin x,\quad u_z = \cos x\sin y$.
+- For **`sweep = 'y'`**: $u_x = -\cos x\cos y,\quad u_y = \sin x\cos y,\quad u_z = \sin y$.
+
+Substituting the ray $\mathbf{P}(s) = (H + s u_x,\; s u_y,\; s u_z)$ (slant range $s > 0$ in meters) into the ellipsoid equation $(V_x^2 + V_y^2)/r_{\mathrm{eq}}^2 + V_z^2/r_{\mathrm{pol}}^2 = 1$ yields the quadratic $A s^2 + B s + C = 0$ with
+
+$$
+A = u_x^2 + u_y^2 + \frac{r_{\mathrm{eq}}^2}{r_{\mathrm{pol}}^2}\,u_z^2, \qquad B = 2 H u_x = -2 H \cos x\cos y, \qquad C = H^2 - r_{\mathrm{eq}}^2,
+$$
+
+where $A$ is dimensionless, $B$ has units of $\mathrm{m}$, and $C$ has units of $\mathrm{m}^2$. Defining the half-discriminant $s_d$ ($\mathrm{m}$):
+
+$$
+s_d^2 = (H\cos x\cos y)^2 - A\,(H^2 - r_{\mathrm{eq}}^2) = \frac{B^2 - 4AC}{4}.
+$$
+
+If $s_d^2 < 0$, the ray misses Earth completely (off-Earth space pixel $\rightarrow \mathrm{NaN}$). Otherwise, taking the nearer (Earth-facing) root $s = (H\cos x\cos y - \sqrt{s_d^2}) / A$ gives $V_x = H + s u_x$, $V_y = s u_y$, $V_z = s u_z$, and recovers exact geodetic coordinates:
+
+$$
+\lambda = \lambda_0 + \mathrm{atan2}(V_y, V_x), \qquad \phi = \arctan\!\left(\frac{r_{\mathrm{eq}}^2}{r_{\mathrm{pol}}^2}\,\frac{V_z}{\sqrt{V_x^2 + V_y^2}}\right).
+$$
+
+Cross-checked against `pyproj 3.7.2` (`PROJ`), these exact equations agree to **$1.9 \times 10^{-9}\;\mathrm{m}$** in forward projection and **$6.8 \times 10^{-13}\;\mathrm{deg}$** in inverse projection across the entire visible disk for both `sweep='x'` and `sweep='y'`.
+:::
+
+**NASA GCMD Keywords:** [COORDINATE REFERENCE SYSTEM](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/14b19e68-0fb3-43b1-a102-537c4e33c338) · [ELLIPSOID CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/bc640e63-70c1-4228-b2dc-6aa1ac6edfa6) · [GEODETICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/5498572c-aaed-4c08-8aad-8b297057e9c9) · [GEOLOCATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/7a0ab5f9-2317-4217-a081-8d4a46eb5334)
+
+### The Critical Axis-Order Divergence: `sweep='x'` vs. `sweep='y'`
+
+One of the most consequential, silently destructive bugs in operational satellite remote sensing arises from a single one-letter parameter: **`sweep='x'` versus `sweep='y'`** [@ch10_proj_geos; @ch10_cf18].
+
+In a two-axis gimbaled optical scanner, the two rotational axes are **non-commutative**: rotating East–West first and North–South second (`sweep='y'`) points to a *different* spot on the curved globe than rotating North–South first and East–West second (`sweep='x'`). In Climate and Forecast (CF-1.8) and PROJ terminology, `sweep_angle_axis` names the axis whose angle varies along the *inner* scanning rotation:
+
+- **`sweep='x'` (NOAA/NASA GOES-R Series — GOES-16, -17, -18, -19 ABI and GLM)**: The Fixed Grid elevation $y$ is the outer North–South axis and azimuth $x$ is the inner East–West sweep axis ($u_y = \sin x,\; u_z = \cos x\sin y$) [@ch10_goesr_pug_vol3].
+- **`sweep='y'` (CGMS LRIT/HRIT Default — EUMETSAT MSG SEVIRI, EUMETSAT MTG-I FCI, JMA Himawari-8/9 AHI, CMA FY-4 AGRI, KMA GK-2A AMI, ISRO INSAT-3D/3DR/3DS L1B, Roshydromet Elektro-L MSU-GS)**: The East–West angle $x$ is the outer axis and North–South elevation $y$ is the inner sweep axis ($u_y = \sin x\cos y,\; u_z = \sin y$) [@ch08_cgms03_xrit; @ch09_jma_hsd; @ch09_raspaud2018pytroll].
+
+Look closely at that split—it frequently catches even experienced engineers. Although JMA's **Himawari-8/9 AHI** and KMA's **GK-2A AMI** are built by L3Harris on virtually the *exact same* dual-mirror optical hardware as NOAA's GOES-R ABI, both JMA (in Himawari Standard Data, HSD) and KMA resample their operational products onto the **CGMS `sweep='y'`** normalized geostationary grid, whereas NOAA preserves **`sweep='x'`** on the GOES-R ABI Fixed Grid [@ch09_jma_hsd; @ch09_raspaud2018pytroll]. Secondary tutorials on the web frequently claim erroneously that Himawari AHI, GK-2A AMI, or MTG FCI use `sweep='x'`; inspecting the primary agency Product User Guides and PyTroll/Satpy operational readers (`ahi_hsd.py`, `ami_l1b.py`, `fci_l1c_nc.py`, `core/fy4.py`, `electrol_hrit.py`, `insat3d_img_l1b_h5.py`) confirms that **GOES-R is the sole major operational GEO constellation using `sweep='x'`**.
+
+What happens when a developer opens a GOES-19 ABI NetCDF file in PROJ, GDAL, or Cartopy and omits `+sweep=x`—silently inheriting PROJ's default **`+sweep=y`**? Look at Panel (b) of @fig-ch10-projection-foreshortening and the exact numbers computed by `sweep_axis_mismatch_km()` in `code/ch10_geo_projection_and_parallax.py`:
+
+- Along the **equator** ($y = 0$) and **central meridian** ($x = 0$), $\cos(0) = 1$, so the two formulas are **mathematically identical ($0.000\;\mathrm{km}$ error)**! A developer who sanity-checks their map projection at the sub-satellite point or along the $75.2^\circ\;\mathrm{W}$ East Coast corridor sees zero error and ships broken code into production.
+- Even in **Miami ($25.8^\circ\;\mathrm{N}, 80.2^\circ\;\mathrm{W}$)**, just $5^\circ$ west of nadir, the error reaches **$1.453\;\mathrm{km}$** (nearly three $0.5\;\mathrm{km}$ visible pixels).
+- Over the **Southern Plains (Oklahoma City, $35.5^\circ\;\mathrm{N}, 97.5^\circ\;\mathrm{W}$)**, the error jumps to **$10.791\;\mathrm{km}$**.
+- Over **Denver ($39.7^\circ\;\mathrm{N}, 105.0^\circ\;\mathrm{W}$)**, it reaches **$16.144\;\mathrm{km}$**.
+- Over **Seattle ($47.6^\circ\;\mathrm{N}, 122.3^\circ\;\mathrm{W}$)** and the **North Atlantic ($50.0^\circ\;\mathrm{N}, 30.0^\circ\;\mathrm{W}$)**, misconfiguring `sweep` shifts storms, coastlines, and lightning flashes by **$26.828\;\mathrm{km}$** and **$25.725\;\mathrm{km}$** respectively—and exceeds **$30$–$40\;\mathrm{km}$** in the four diagonal mid-latitude quadrants!
+
+A second coordinate-encoding divergence separates modern NetCDF Fixed Grids from classic CGMS LRIT/HRIT archives:
+
+- **GOES-R ABI and MTG FCI NetCDF-4 Fixed Grids** store 1-D coordinate arrays `x` and `y` directly in **radians** (packed as scaled 16-bit integers with `scale_factor` and `add_offset`). Multiplying `x` and `y` by `perspective_point_height` ($h$, in meters) converts radians directly into PROJ linear projection meters ($X = h\,x,\; Y = h\,y$) [@ch10_goesr_pug_vol3; @ch10_cf18].
+- **CGMS LRIT/HRIT, MSG SEVIRI, Himawari HSD, FY-4 AGRI NOM, GK-2A AMI, and Elektro-L MSU-GS** encode pixel grids using four integer/floating header parameters—column/line offsets (`COFF`, `LOFF`) and scaling factors (`CFAC`, `LFAC`)—linked to viewing angles in **degrees** via CGMS 03 Section 4.4.4 [@ch08_cgms03_xrit]:
+  $$x_{\mathrm{deg}} = \frac{(c - \mathrm{COFF}) \cdot 2^{16}}{\mathrm{CFAC}}, \qquad y_{\mathrm{deg}} = \frac{(l - \mathrm{LOFF}) \cdot 2^{16}}{\mathrm{LFAC}},$$
+  where $c$ and $l$ are column and line indices (dimensionless), $\mathrm{COFF}$ and $\mathrm{LOFF}$ are the sub-satellite center indices (dimensionless), and $\mathrm{CFAC}$ and $\mathrm{LFAC}$ carry units of $\mathrm{deg}^{-1}$ (scaled by $2^{16} = 65{,}536$). Pay close attention to **scan-direction sign conventions**: MSG SEVIRI Native/HRIT scans South-to-North and East-to-West (`S2N`/`E2W`, requiring negative `CFAC`/`LFAC` or axis reversal), MTG FCI L1c NetCDF stores rows South-to-North (`S2N`), whereas GOES-R ABI, Himawari HSD, and FY-4 NOM store rows North-to-South (`N2S`) and columns West-to-East (`W2E`).
+
+**NASA GCMD Keywords:** [COORDINATE REFERENCE SYSTEM](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/14b19e68-0fb3-43b1-a102-537c4e33c338) · [GEOLOCATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/7a0ab5f9-2317-4217-a081-8d4a46eb5334) · [REPROJECTION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/40d4ba89-0e3d-4c6c-adef-87e08737d4db) · [ABI](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/instruments/12a671f6-d18d-405a-9ff5-432ef2b94135) · [AHI](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/instruments/228edef6-d682-40eb-8b41-e37c78b9e7c5)
+
+### CF-1.8 `geostationary` Metadata, PROJ Strings, and Software Interoperability
+
+To eliminate ad-hoc coordinate parsing across meteorology and Geographic Information Systems (GIS), the **Climate and Forecast (CF) Metadata Conventions (Version 1.8+, Appendix F)** standardized the `grid_mapping_name = "geostationary"` variable block inside NetCDF-4/HDF5 files [@ch10_cf18; @ch09_hassell2017cf]. A canonical GOES-19 ABI L1b grid-mapping block reads:
+
+```text
+int goes_imager_projection ;
+    goes_imager_projection:grid_mapping_name = "geostationary" ;
+    goes_imager_projection:perspective_point_height = 35786023. ;
+    goes_imager_projection:semi_major_axis = 6378137. ;
+    goes_imager_projection:semi_minor_axis = 6356752.31414 ;
+    goes_imager_projection:inverse_flattening = 298.2572221 ;
+    goes_imager_projection:latitude_of_projection_origin = 0. ;
+    goes_imager_projection:longitude_of_projection_origin = -75.2 ;
+    goes_imager_projection:sweep_angle_axis = "x" ;
+```
+
+Translating CF-1.8 metadata cleanly into **PROJ** (`pyproj`), **GDAL** (`GeoTIFF` / Cloud Optimized GeoTIFF [COG]), **Cartopy**, **xarray/rioxarray**, and **PyTroll/Satpy** [@ch09_raspaud2018pytroll] exposes five recurring software-interoperability pitfalls that operational pipelines must guard against:
+
+1. **Units mismatch (radians vs. PROJ meters)**: CF-1.8 coordinates `x` and `y` in GOES-R and MTG files carry units of `rad` (`projection_x_angular_coordinate`), whereas PROJ (`+proj=geos +units=m`) and GDAL GeoTIFF geotransforms operate in **linear projection meters** ($X = h\,x,\; Y = h\,y$). Passing raw radians into `pyproj.Transformer` or `rioxarray.rio.write_crs()` without multiplying by `perspective_point_height` collapses the entire Western Hemisphere into a $0.3\;\mathrm{m}$ patch at the equator!
+2. **Height definition confusion ($h$ vs. $H$)**: PROJ's `+h` and CF-1.8's `perspective_point_height` specify altitude *above the equatorial ellipsoid* ($\approx 35{,}786\;\mathrm{km}$), whereas raw agency headers—including Himawari HSD (`distance_from_earth_center`), GK-2A AMI (`nominal_satellite_height`), and some FY-4 files (`NOMSatHeight`)—store geocentric distance from *Earth's center* ($H \approx 42{,}164\;\mathrm{km}$). Passing $H$ directly into `+h` inflates Earth's apparent angular scale by $17.8\%$ and displaces every off-nadir pixel by hundreds of kilometers.
+3. **Legacy GeoTIFF and WKT1 loss of `sweep_angle_axis`**: Older Well-Known Text 1 (WKT1) and GeoTIFF v1.0 encoders lacked an official tag for `sweep_angle_axis`, silently stripping `+sweep=x` when exporting GOES-R rasters and corrupting downstream reprojections by up to $27\;\mathrm{km}$. Always serialize geostationary GeoTIFFs using **WKT2 (ISO 19162:2019)** via GDAL $\ge 3.0$ / PROJ $\ge 6.0$ (where `sweep='x'` is preserved explicitly as `Geostationary_Satellite_Sweep_X` vs. `Geostationary_Satellite_Sweep_Y`).
+4. **Agency-specific header quirks discovered in operational code**: Real-world files deviate from textbook standards in ways documented in Satpy's readers [@ch09_raspaud2018pytroll]: GK-2A AMI L1B stores `sub_longitude` in *radians* instead of degrees and inverts the sign of `lfac`; INSAT-3D/3DR/3DS L1B HDF5 files report a `Field_of_View(degrees)` attribute that degrades coastline alignment compared to an exact $18^\circ$ field-of-view scale and equate `lfac` to `cfac` based on column count rather than line count; and GOES-R ABI L1b full-disk files require 64-bit float rounding of extent edges (`round(h * val, 6)`) so $0.5\;\mathrm{km}$, $1\;\mathrm{km}$, and $2\;\mathrm{km}$ bands register onto identical bounding boxes without $0.5$–$1.0\;\mathrm{m}$ drift.
+5. **NASA GCMD KMS v25.5 projection metadata gap**: Remarkably, across all $51$ projection concepts in NASA's Global Change Master Directory (GCMD) Keyword Management System (KMS) v25.5 `ProjectionName` scheme, **zero** entries exist for the CGMS Normalized Geostationary Projection or CF-1.8 `geostationary` (`+proj=geos`)—while `WGS84 - World Geodetic System 1984` (a geodetic datum, not a map projection) is misclassified as a projection name.
+
+@tbl-geo-projection-params consolidates the verified native projection parameters, sweep axes, ellipsoids, and PROJ definitions across all seven operational geostationary constellations.
+
+| Fleet / Satellite (Instrument) | Nominal $\lambda_0$ | `perspective_point_height` $h$ ($\mathrm{m}$) | Reference Ellipsoid $(a,\; b)$ ($\mathrm{m}$) | `sweep` Axis | Native Coordinate Format & Scan Order | Canonical PROJ String |
+|:---|:---|:---|:---|:---|:---|:---|
+| **GOES-19 / -18** (ABI, GLM) | $-75.2^\circ$ (East) / $-137.0^\circ$ (West) | $35{,}786{,}023.0$ ($H = 42{,}164{,}160$) | **GRS80** ($6{,}378{,}137.0$, $6{,}356{,}752.31414$) | **`x`** | Fixed Grid radians $(x, y)$; N2S, W2E (NetCDF-4 CF-1.8) | `+proj=geos +h=35786023 +lon_0=-75.2 +a=6378137 +b=6356752.31414 +sweep=x +units=m` |
+| **MTG-I1/I2** (FCI) | $0.0^\circ$ (FDSS) / $9.5^\circ\;\mathrm{E}$ (Europe RSS) | $35{,}786{,}400.0$ ($H = 42{,}164{,}537$) | **WGS84** ($6{,}378{,}137.0$, $1/f = 298.257223563$) | **`y`** | Fixed Grid radians $(x, y)$; **S2N**, W2E (NetCDF-4 CF-1.8) | `+proj=geos +h=35786400 +lon_0=0 +datum=WGS84 +sweep=y +units=m` |
+| **MSG / Meteosat-9/-10/-11** (SEVIRI) | $45.5^\circ\;\mathrm{E}$ (IODC) / $0.0^\circ$ / $9.5^\circ\;\mathrm{E}$ (RSS) | $35{,}785{,}831.0$ ($H = 42{,}164{,}000$) | **CGMS/EUMETSAT** ($6{,}378{,}169.0$, $6{,}356{,}583.8$) | **`y`** | CGMS `CFAC`/`LFAC` col/row; **S2N, E2W** raw L1.5 | `+proj=geos +h=35785831 +lon_0=0 +a=6378169 +b=6356583.8 +sweep=y +units=m` |
+| **Himawari-8/9** (AHI) | $+140.7^\circ$ | $35{,}785{,}863.0$ ($H = 42{,}164{,}000$) | **WGS84** ($6{,}378{,}137.0$, $6{,}356{,}752.3$) | **`y`** | CGMS `CFAC`/`LFAC` col/row; N2S, W2E (HSD binary) | `+proj=geos +h=35785863 +lon_0=140.7 +a=6378137 +b=6356752.3 +sweep=y +units=m` |
+| **FY-4B / -4C** (AGRI) | $+105.0^\circ$ / $+133.0^\circ$ | $35{,}785{,}863.0$ ($H = 42{,}164{,}000$) | **WGS84** ($6{,}378{,}137.0$, $6{,}356{,}752.3$) | **`y`** | CGMS `CFAC`/`LFAC` NOM col/row; N2S, W2E (HDF5) | `+proj=geos +h=35785863 +lon_0=105.0 +a=6378137 +b=6356752.3 +sweep=y +units=m` |
+| **GK-2A** (AMI) | $+128.2^\circ$ | $35{,}785{,}863.0$ ($H = 42{,}164{,}000$) | **WGS84** ($6{,}378{,}137.0$, $6{,}356{,}752.314245$) | **`y`** | CGMS `cfac`/`lfac` col/row; N2S, W2E (NetCDF-4; `sub_lon` rad) | `+proj=geos +h=35785863 +lon_0=128.2 +datum=WGS84 +sweep=y +units=m` |
+| **INSAT-3DR / -3DS** (Imager) | $+74.0^\circ$ (3DR) / $+82.0^\circ$ (3DS) | $\sim 35{,}785{,}831$ (observed alt. header) | **WGS84** ($6{,}378{,}137.0$, $6{,}356{,}752.314245$) | **`y`** | L1B GEO HDF5 (N2S); L1C Asia sector in **Mercator** | `+proj=geos +h=35785831 +lon_0=82.0 +datum=WGS84 +sweep=y +units=m` |
+| **Elektro-L N2/N3/N4/N5** (MSU-GS) | $-14.5^\circ$ / $+76.0^\circ$ / $+165.8^\circ$ | $35{,}785{,}831.0$ ($H = 42{,}164{,}000$) | **CGMS/EUMETSAT** ($6{,}378{,}169.0$, $6{,}356{,}583.8$) | **`y`** | CGMS `CFAC`/`LFAC` col/row; N2S, W2E (HRIT) | `+proj=geos +h=35785831 +lon_0=76.0 +a=6378169 +b=6356583.8 +sweep=y +units=m` |
+
+: Master geostationary map-projection parameters, sweep-angle axes, reference ellipsoids, and canonical PROJ definitions across all seven sovereign weather satellite constellations [@ch10_goesr_pug_vol3; @ch08_cgms03_xrit; @ch09_jma_hsd; @ch10_cf18; @ch10_proj_geos; @ch09_raspaud2018pytroll]. {#tbl-geo-projection-params}
+
+**NASA GCMD Keywords:** [NetCDF](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/f7fd0224-feaa-4a30-b5c1-0af088017f76) · [HDF5](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/1c406abc-104d-4517-96b8-dbbcf515f00f) · [GeoTIFF](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/668db73b-2a1c-4e92-8e0e-fda3131b4aac) · [WEB COORDINATE TRANSFORMATION SERVICE](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/ff889b84-e12f-40ab-815b-61d5aecf2b63) · [DATA MANAGEMENT/DATA HANDLING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/02d92216-70c6-437c-8c15-2b76f2132921) · [DATA INTEROPERABILITY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/0f3573bc-3cb7-4cec-a5bb-1bb6b7ab9057)
+
+---
+
+## Viewing Geometry, Limb Foreshortening, and Cloud-Top Parallax {#sec-ch10-viewing-parallax}
+
+### Pixel Footprint Growth, Zenith Angles, and Limb Foreshortening
+
+Even with flawless sub-pixel INR and an error-free map projection, two inescapable consequences of viewing a curved three-dimensional planet from a single fixed vantage point shape every operational forecast: **limb foreshortening** and **cloud-top parallax**.
+
+Start with an intuitive mental picture. Shine a narrow laser pointer straight down onto a tabletop: the beam paints a tight circle. Now tilt the laser pointer to graze the table at a shallow $20^\circ$ elevation angle ($70^\circ$ from vertical): the circular beam stretches into an elongated oval nearly three times longer along the viewing direction. A geostationary radiometer pixel behaves identically, compounded by a second geometric penalty: Earth's curved flank also sits up to **$5{,}893\;\mathrm{km}$ farther away** from the satellite at the horizon ($41{,}679\;\mathrm{km}$ slant range) than directly underneath at nadir ($35{,}786\;\mathrm{km}$).
+
+Let $\theta_v$ denote the **local viewing zenith angle (VZA)** ($\mathrm{rad}$)—the angle at the ground target between the local outward ellipsoidal normal (zenith) and the line of sight pointing up to the satellite—and let $s$ ($\mathrm{m}$) denote the slant range from satellite to target. For a detector with fixed angular Instantaneous Geometric Field of View $\mathrm{IGFOV} = \mathrm{GSD}_{\mathrm{nadir}} / h$ ($\mathrm{rad}$), the ground footprint expands anisotropically along its two principal axes:
+
+$$
+\mathrm{GSD}_{\perp} = \mathrm{IGFOV}\cdot s = \mathrm{GSD}_{\mathrm{nadir}}\,\frac{s}{h}, \qquad \mathrm{GSD}_{\parallel} = \frac{\mathrm{GSD}_{\perp}}{\cos\theta_v} = \mathrm{GSD}_{\mathrm{nadir}}\,\frac{s}{h\cos\theta_v}, \qquad \frac{A}{A_{\mathrm{nadir}}} = \left(\frac{s}{h}\right)^2 \frac{1}{\cos\theta_v},
+$$
+
+where $\mathrm{GSD}_{\perp}$ is the cross-radial (tangential) ground sample distance ($\mathrm{m}$), $\mathrm{GSD}_{\parallel}$ is the radial (along-viewing-azimuth) ground sample distance ($\mathrm{m}$), $\mathrm{GSD}_{\mathrm{nadir}}$ is the sub-satellite ground sample distance ($\mathrm{m}$), $h$ is equatorial satellite altitude ($\mathrm{m}$), $s$ is slant range ($\mathrm{m}$), $\theta_v$ is local viewing zenith angle ($\mathrm{rad}$), and $A / A_{\mathrm{nadir}}$ is the dimensionless pixel footprint area magnification factor.
+
+Evaluating `viewing_geometry_and_footprint()` in `code/ch10_geo_projection_and_parallax.py` for a nominal $2.00 \times 2.00\;\mathrm{km}$ GOES-East ($75.2^\circ\;\mathrm{W}$) infrared pixel shows how sharply resolution degrades away from the equatorial sub-satellite point (mapped across the full disk in Panel (a) of @fig-ch10-projection-foreshortening):
+
+- **Nadir ($0^\circ\;\mathrm{N}, 75.2^\circ\;\mathrm{W}$)**: $\theta_v = 0.00^\circ$, $s = 35{,}786\;\mathrm{km}$, footprint **$2.00 \times 2.00\;\mathrm{km}$** ($1.00\times$ area).
+- **Miami ($25.8^\circ\;\mathrm{N}, 80.2^\circ\;\mathrm{W}$)**: $\theta_v = 30.65^\circ$, footprint **$2.04 \times 2.37\;\mathrm{km}$** ($1.21\times$ area).
+- **Oklahoma City ($35.5^\circ\;\mathrm{N}, 97.5^\circ\;\mathrm{W}$)**: $\theta_v = 47.51^\circ$, footprint **$2.10 \times 3.11\;\mathrm{km}$** ($1.63\times$ area).
+- **Denver ($39.7^\circ\;\mathrm{N}, 105.0^\circ\;\mathrm{W}$)**: $\theta_v = 55.23^\circ$, footprint **$2.13 \times 3.74\;\mathrm{km}$** (**$2.00\times$ area**).
+- **Seattle ($47.6^\circ\;\mathrm{N}, 122.3^\circ\;\mathrm{W}$)**: $\theta_v = 70.87^\circ$, footprint **$2.22 \times 6.76\;\mathrm{km}$** (**$3.74\times$ area**) from GOES-East—explaining why western U.S. forecasting switches to GOES-West ($137.0^\circ\;\mathrm{W}$), where Seattle's VZA drops to $56.4^\circ$!
+
+Beyond **$\theta_v \approx 55^\circ$–$65^\circ$** (where footprint area exceeds $2.0\times$–$2.8\times$ and atmospheric optical path length $\sec\theta_v$ exceeds $1.7\times$–$2.4\times$, driving severe limb cooling in infrared water-vapor and $\mathrm{CO_2}$ channels), quantitative retrievals such as sea-surface temperature, aerosol optical depth, and convective initiation degrade rapidly. At **$\theta_v = 90^\circ$**—corresponding to a geocentric great-circle arc of $\arccos(r_{\mathrm{eq}}/H) \approx \mathbf{81.3^\circ}$ from the sub-satellite point and a spacecraft scan angle of **$\arcsin(r_{\mathrm{eq}}/H) \approx 8.69^\circ$**—Earth curves completely out of view behind the hard geometric horizon. Poleward of $\sim 65^\circ$ latitude, meteorological services therefore rely on polar-orbiting Low Earth Orbit (LEO) constellations (Joint Polar Satellite System [JPSS], Metop, Fengyun-3) and Russia's highly elliptical Molniya-orbit **Arktika-M** spacecraft (Chapter 5).
+
+![Full-disk limb foreshortening and axis-order trap for GOES-East ($75.2^\circ\;\mathrm{W}$), generated offline by `code/ch10_geo_projection_and_parallax.py`. (a) Pixel footprint area magnification $A/A_{\mathrm{nadir}}$ and viewing zenith angle contours ($\theta_v = 30^\circ, 45^\circ, 55^\circ, 65^\circ, 75^\circ$) across the Fixed Grid disk. (b) Exact geolocation error ($\mathrm{km}$) produced if GOES-R `sweep='x'` scan angles are erroneously inverted using CGMS/PROJ default `sweep='y'`, illustrating zero error along both central axes but $16$–$27\;\mathrm{km}$ shifts across mid-latitude weather corridors.](../figures/fig10_geo_projection_and_foreshortening.png){#fig-ch10-projection-foreshortening width=100%}
+
+**NASA GCMD Keywords:** [VIEWING GEOMETRY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/14edbe59-89a4-45ce-ac61-0143fb311da6) · [ANGLE OF ELEVATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/96427b44-91a8-4ace-8276-0117948878ee) · [SENSOR CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/8799f524-e313-4d2d-9428-8d672d123513) · [MULTISPECTRAL IMAGERY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/8cea15de-b376-433f-9306-95e3169a0141)
+
+### Cloud-Top Parallax Displacement and Correction Algorithms
+
+Every operational severe-weather forecaster encounters a striking geometric lesson during severe convective warning shifts: **in uncorrected geostationary imagery, tall thunderstorm tops do NOT sit directly above the towns they are hammering with hail and tornadoes** [@ch10_vicente2002; @ch10_bielinski2020].
+
+The reason is pure 3-D perspective geometry, illustrated in Panel (a) of @fig-ch10-cloud-parallax. Standard Level 1b navigation computes each pixel's latitude and longitude by intersecting the satellite's line of sight with the **zero-altitude reference ellipsoid ($z = 0$)**. When a tall cumulonimbus cloud rises to altitude $z_c = 12$–$16\;\mathrm{km}$ directly above a ground town $P_{\mathrm{true}}$, the satellite's oblique viewing ray strikes the cloud top *before* reaching the ground. Because the navigation equation knows nothing about cloud height, it extends that line of sight straight past the cloud top down to an **apparent surface point $P_{\mathrm{app}}$**, shifted radially **away from the sub-satellite point toward the Earth limb**.
+
+To first order on a locally flat tangent plane, the apparent horizontal displacement scales directly with cloud-top altitude and the tangent of the local viewing zenith angle:
+
+$$
+\Delta s_{\mathrm{parallax}} \approx z_c \tan\theta_v,
+$$
+
+where $\Delta s_{\mathrm{parallax}}$ is the horizontal surface parallax displacement ($\mathrm{m}$), $z_c$ is the cloud-top altitude above the reference ellipsoid ($\mathrm{m}$), and $\theta_v$ is the local viewing zenith angle ($\mathrm{rad}$). On Earth's curved ellipsoid, exact 3-D ray tracing increases $\Delta s_{\mathrm{parallax}}$ slightly above the flat-Earth $z_c\tan\theta_v$ rule at large zenith angles because the surface drops away beneath the extrapolated ray.
+
+Evaluating exact 3-D ellipsoidal ray intersection via `cloud_parallax_forward()` in `code/ch10_geo_projection_and_parallax.py` for a severe $z_c = 15\;\mathrm{km}$ thunderstorm anvil (plotted across viewing zenith angles in Panel (b) of @fig-ch10-cloud-parallax) reveals dramatic real-world displacements across every operational fleet:
+
+- **Miami ($25.8^\circ\;\mathrm{N}, 80.2^\circ\;\mathrm{W}$) viewed from GOES-East ($75.2^\circ\;\mathrm{W}$)**: $\theta_v = 30.65^\circ \Rightarrow$ apparent shift **$8.90\;\mathrm{km}$** toward azimuth $348.6^\circ$ (NNW).
+- **Tokyo ($35.7^\circ\;\mathrm{N}, 139.7^\circ\;\mathrm{E}$) viewed from Himawari-9 ($140.7^\circ\;\mathrm{E}$)**: $\theta_v = 41.43^\circ \Rightarrow$ apparent shift **$13.26\;\mathrm{km}$** nearly due North ($358.3^\circ$).
+- **Seoul ($37.6^\circ\;\mathrm{N}, 127.0^\circ\;\mathrm{E}$) viewed from GK-2A ($128.2^\circ\;\mathrm{E}$)**: $\theta_v = 43.57^\circ \Rightarrow$ apparent shift **$14.29\;\mathrm{km}$** nearly due North ($358.0^\circ$).
+- **Oklahoma City ($35.5^\circ\;\mathrm{N}, 97.5^\circ\;\mathrm{W}$) viewed from GOES-East ($75.2^\circ\;\mathrm{W}$)**: $\theta_v = 47.51^\circ \Rightarrow$ apparent shift **$16.41\;\mathrm{km}$** toward NW ($324.7^\circ$)—more than eight $2\;\mathrm{km}$ IR pixels and an entire metropolitan county away from the ground-based NEXRAD radar reflectivity core!
+- **Denver ($39.7^\circ\;\mathrm{N}, 105.0^\circ\;\mathrm{W}$) viewed from GOES-East ($75.2^\circ\;\mathrm{W}$)**: $\theta_v = 55.23^\circ \Rightarrow$ apparent shift **$21.67\;\mathrm{km}$** toward NW ($318.1^\circ$).
+- **Frankfurt ($50.1^\circ\;\mathrm{N}, 8.7^\circ\;\mathrm{E}$) viewed from MTG-I1 ($0.0^\circ$)**: $\theta_v = 57.99^\circ \Rightarrow$ apparent shift **$24.09\;\mathrm{km}$** toward NNE ($11.3^\circ$).
+
+The exact same physics governs geostationary optical lightning mappers (GOES-R GLM, MTG Lightning Imager [LI], FY-4 Lightning Mapping Imager [LMI]): because optical lightning flashes emerge from upper-cloud tops rather than the ground, GLM Level 2 processing projects events onto a **latitude-dependent mean cloud-top ellipsoid** ($14\;\mathrm{km}$ at the equator tapering to $6\;\mathrm{km}$ at the poles) rather than $z = 0$, cutting residual lightning parallax errors in half even without external cloud-height data [@ch10_carr2020glm].
+
+How do operational algorithms invert parallax and move cloud pixels back over their true geographic coordinates? Every single-satellite parallax correction algorithm requires an estimate of **cloud-top height $z_c$**, obtained either from:
+
+1. **Multispectral infrared cloud-height retrievals**, such as NOAA's **ABI Cloud Height Algorithm (ACHA)** [@ch10_heidinger2020] (which combines $11.2\;\mu\mathrm{m}$, $12.3\;\mu\mathrm{m}$, and $13.3\;\mu\mathrm{m}$ $\mathrm{CO_2}$-slicing radiances with NWP temperature profiles), or
+2. **Dual-satellite GEO–GEO stereoscopy**, where two overlapping geostationary imagers (e.g., GOES-East and GOES-West over the central United States, or Himawari-9 and GK-2A over East Asia) triangulate cloud-top height purely geometrically from the apparent disparity between their two viewing rays—simultaneously removing parallax and yielding height-resolved AMVs independent of radiometric calibration or NWP temperature errors [@ch10_carr2020stereo].
+
+Once $z_c$ is known for a pixel at apparent surface coordinates $(\phi_{\mathrm{app}}, \lambda_{\mathrm{app}})$, two mathematical inversion methods prevail:
+
+- **Elevated-ellipsoid intersection (@ch10_vicente2002)**: Intersects the viewing ray from the satellite $\mathbf{S}$ to $\mathbf{P}_{\mathrm{app}}$ directly with an expanded ellipsoid of semi-axes $(a + z_c,\; b + z_c)$ in one closed-form quadratic step. Fast and non-iterative, this classic model leaves tiny residual errors ($< 0.1\;\mathrm{m}$ at mid-latitudes for $15\;\mathrm{km}$ cloud tops; $0.008$–$0.060\;\mathrm{m}$ across Miami to Seattle in `code/ch10_geo_projection_and_parallax.py`) because a constant-$z_c$ normal-offset surface is not *strictly* an ellipsoid.
+- **Exact normal-offset Newton refinement (@ch10_bielinski2020)**: Starting from the Vicente closed-form root, iterates Newton's method along the exact satellite viewing ray $\mathbf{P}(t) = \mathbf{S} + t\hat{\mathbf{u}}$ until exact geodetic altitude $h_{\mathrm{alt}}(\mathbf{P}(t)) = z_c$, converging in $2$–$3$ steps to sub-millimeter ($< 10^{-12}\;\mathrm{deg}$) exactness.
+
+Note one subtle operational consequence of parallax correction: shifting tall clouds back toward the sub-satellite point leaves **occluded "holes"** on the limbward side of steep cloud towers where the satellite's oblique sightline never saw the underlying surface or low clouds, while shifting overlapping upper clouds on top of lower-level pixels requires $z$-buffered (painter's algorithm) sorting from lowest to highest cloud top!
+
+::: {.callout-note collapse="true" title="Mathematical Deep Dive: Exact 3-D Ellipsoidal Parallax Forward & Newton-Refined Inversion"}
+Let the geostationary satellite sit in ECEF at $\mathbf{S} = (H\cos\lambda_0,\; H\sin\lambda_0,\; 0)$ ($\mathrm{m}$).
+
+**Forward Parallax** (given true cloud top $(\phi_{\mathrm{true}}, \lambda_{\mathrm{true}}, z_c)$): Compute the cloud-top ECEF vector $\mathbf{C} = \mathrm{geodetic\_to\_ecef}(\phi_{\mathrm{true}}, \lambda_{\mathrm{true}}, z_c)$ and unit viewing ray $\hat{\mathbf{u}} = (\mathbf{C} - \mathbf{S}) / \|\mathbf{C} - \mathbf{S}\|$. Intersecting $\mathbf{P}(t) = \mathbf{S} + t\hat{\mathbf{u}}$ with the zero-altitude reference ellipsoid $X^2/a^2 + Y^2/a^2 + Z^2/b^2 = 1$ solves $q_a t^2 + q_b t + q_c = 0$ with
+
+$$
+q_a = \frac{u_x^2 + u_y^2}{a^2} + \frac{u_z^2}{b^2}, \qquad q_b = 2\left(\frac{S_x u_x + S_y u_y}{a^2} + \frac{S_z u_z}{b^2}\right), \qquad q_c = \frac{S_x^2 + S_y^2}{a^2} + \frac{S_z^2}{b^2} - 1,
+$$
+
+where $q_a$ has units of $\mathrm{m}^{-2}$, $q_b$ has units of $\mathrm{m}^{-1}$, and $q_c$ is dimensionless. The nearer root $t_{\mathrm{hit}} = (-q_b - \sqrt{q_b^2 - 4 q_a q_c}) / (2 q_a)$ ($\mathrm{m}$) yields $\mathbf{P}_{\mathrm{app}} = \mathbf{S} + t_{\mathrm{hit}}\hat{\mathbf{u}}$, which `ecef_to_geodetic()` maps to $(\phi_{\mathrm{app}}, \lambda_{\mathrm{app}}, 0)$.
+
+**Inverse Parallax Correction** (given apparent pixel $(\phi_{\mathrm{app}}, \lambda_{\mathrm{app}}, 0)$ and retrieved cloud-top altitude $z_c$): Form the exact unit ray $\hat{\mathbf{u}} = (\mathbf{P}_{\mathrm{app}} - \mathbf{S})/\|\mathbf{P}_{\mathrm{app}} - \mathbf{S}\|$. Initialize $t^{(0)}$ from the closed-form quadratic intersection with the elevated ellipsoid $(a + z_c,\; b + z_c)$ [@ch10_vicente2002]. Then refine $t$ via Newton's method on the scalar altitude residual $g(t) = h_{\mathrm{alt}}(\mathbf{S} + t\hat{\mathbf{u}}) - z_c = 0$ [@ch10_bielinski2020]:
+
+$$
+t^{(k+1)} = t^{(k)} - \frac{h_{\mathrm{alt}}\bigl(\mathbf{P}(t^{(k)})\bigr) - z_c}{\hat{\mathbf{u}}\cdot \hat{\mathbf{n}}(\phi^{(k)}, \lambda^{(k)})},
+$$
+
+where $\hat{\mathbf{n}}(\phi, \lambda) = (\cos\phi\cos\lambda,\; \cos\phi\sin\lambda,\; \sin\phi)$ is the dimensionless outward geodetic unit normal at $\mathbf{P}(t^{(k)})$ and $\mathrm{d}h_{\mathrm{alt}}/\mathrm{d}t = \hat{\mathbf{u}}\cdot\hat{\mathbf{n}} < 0$. Implemented in `cloud_parallax_correct()`, this scheme recovers the exact true cloud coordinates to $< 4 \times 10^{-13}\;\mathrm{deg}$ across all operational storm geometries.
+:::
+
+![Cloud-top parallax viewing geometry and quantitative displacement curves, generated offline by `code/ch10_geo_projection_and_parallax.py`. (a) Cross-sectional 3-D ray geometry illustrating how a $12$–$16\;\mathrm{km}$ deep convective anvil above true ground point $P_{\mathrm{true}}$ projects along the oblique GEO line of sight to apparent surface pixel $P_{\mathrm{app}}$ shifted radially toward the limb. (b) Exact WGS84 ellipsoidal parallax displacement $\Delta s$ ($\mathrm{km}$) versus local viewing zenith angle $\theta_v$ for cloud-top heights from $4\;\mathrm{km}$ to $18\;\mathrm{km}$, annotated with $15\;\mathrm{km}$ supercell displacements over Miami ($8.9\;\mathrm{km}$), Tokyo ($13.3\;\mathrm{km}$), Denver ($21.7\;\mathrm{km}$), and Frankfurt ($24.1\;\mathrm{km}$).](../figures/fig10_cloud_parallax_geometry.png){#fig-ch10-cloud-parallax width=100%}
+
+**NASA GCMD Keywords:** [CLOUD TOP HEIGHT](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/0893cf38-fe6e-4ebc-95f4-db7d24c874db) · [CLOUD HEIGHT](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/57292a97-19be-4fae-b2f7-9fa0a3629b53) · [VIEWING GEOMETRY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/14edbe59-89a4-45ce-ac61-0143fb311da6) · [GEOLOCATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/7a0ab5f9-2317-4217-a081-8d4a46eb5334)
+
+---
+
+## Reprojection, Resampling, and Reproducible Python Implementation {#sec-ch10-resampling-python}
+
+### Resampling Kernels and Map-Projection Tradeoffs
+
+Downstream users rarely consume geostationary imagery in native `+proj=geos` coordinates alone: national weather services fuse GEO imagery with ground radar mosaics on **Lambert Conformal Conic (LCC)** grids; global climate reanalyses and NWP models prefer regular **equirectangular (Plate Carrée)** latitude–longitude grids; web mapping portals require **Web Mercator (EPSG:3857)** tile pyramids; and high-latitude aviation desks reproject overlapping GEO/LEO views onto **Polar Stereographic** projections [@ch10_snyder1987]. Choosing *both* the target projection and the **resampling kernel** involves fundamental radiometric and geometric tradeoffs:
+
+- **Nearest Neighbor**: Copies the single closest source pixel value verbatim. Fast and mandatory for **categorical data**—cloud masks, Data Quality Flags (DQFs), fire-detection classes, and land-cover codes—where averaging class `1` (clear) and class `3` (opaque ice) into `2` (water cloud) would fabricate physical nonsense. On continuous radiances, however, nearest neighbor creates jagged "staircase" edges and drops or duplicates pixels when source and target resolutions differ.
+- **Bilinear Interpolation**: Computes a $2 \times 2$ distance-weighted linear average of the four surrounding pixels. Smooth, monotonic (never introduces artificial brightness-temperature overshoots or undershoots!), and fast, making it a safe workhorse for continuous brightness temperatures and reflectances at comparable grid spacing—at the cost of modest high-frequency MTF smoothing.
+- **Bicubic and Lanczos Resampling**: Fits $4 \times 4$ (cubic) or wider windowed-sinc kernels with negative sidelobes that preserve sharp cloud-top edges and fine convective textures much better than bilinear interpolation. **Critical physical warning**: negative kernel lobes produce **Gibbs ringing**—creating unphysical brightness-temperature undershoots (e.g., artificially cold pixels beside a warm desert coastline) or *negative reflectances* beside bright cloud edges—and must therefore be clamped or avoided before quantitative nonlinear retrievals!
+- **Elliptical Weighted Averaging (EWA)**: Originally formulated for computer graphics perspective texture mapping by @ch10_greene1986 and adopted widely across meteorological satellite processing in PyTroll's `pyresample` [@ch09_raspaud2018pytroll]. EWA maps each target pixel onto its true anisotropic *elliptical* footprint in source-pixel space (explicitly accounting for limb foreshortening!), weighting all contributing source pixels with a smooth Gaussian kernel. EWA eliminates the severe aliasing and "speckle" artifacts produced by point-sampling kernels whenever downsampling fine $0.5\;\mathrm{km}$ imagery onto coarser grids or transforming heavily stretched limb pixels.
+- **Area-Weighted Conservative Resampling**: Integrates exact polygon-overlap areas between source and target grid cells so that total integrated flux (e.g., broadband outgoing longwave radiation, precipitation rate, or solar irradiance) is conserved identically across grid transformations—essential for climate radiation budgets and NWP model verification.
+
+| Target Map Projection | Geometric Property Preserved | Typical Operational Meteorological Use | Key Distortion / Caveat with GEO Data |
+|:---|:---|:---|:---|
+| **Native Geostationary (`+proj=geos`)** | Perspective fidelity; minimal resampling blur | Raw L1b/L1c archives, AMV tracking, native ML pipelines | Severe limb area growth ($> 2.8\times$ past $65^\circ$ VZA); `sweep='x'` vs `'y'` trap |
+| **Equirectangular / Plate Carrée (`EPSG:4326`)** | Simple $(lat, lon)$ array indexing | Global multi-GEO composites (GridSat, Himawari+GOES+MTG), NWP | Strong E–W stretching at mid/high latitudes ($\propto \sec\phi$); oversamples poles |
+| **Web Mercator (`EPSG:3857`)** | Local angles (conformal); tile-pyramid standard | Interactive web weather viewers, mobile apps | Extreme high-latitude area inflation ($\propto \sec^2\phi$); clips at $\pm 85.05^\circ$ |
+| **Lambert Conformal Conic (LCC)** | Local shapes & angles with low scale error in mid-latitudes | CONUS (AWIPS), European, East Asian radar–satellite overlays | Region-specific standard parallels; unsuitable for full-disk global composites |
+| **Polar Stereographic (`EPSG:3413` / `3031`)** | Conformal near poles; smooth LEO–GEO seam | Arctic/Antarctic aviation, sea-ice & Arktika-M + GEO blends | GEO coverage terminates at $\sim 65^\circ$–$75^\circ$ latitude (fill with LEO/HEO) |
+
+: Comparison of common target map projections for reprojecting geostationary weather satellite imagery [@ch10_snyder1987; @ch09_raspaud2018pytroll]. {#tbl-geo-target-projections}
+
+**NASA GCMD Keywords:** [RESAMPLING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/67239b1c-db58-4f67-a47a-c6f3ba95a16b) · [REPROJECTION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/40d4ba89-0e3d-4c6c-adef-87e08737d4db) · [INTERPOLATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/e8e3ba6c-599e-4d7d-b498-93b15c32d820) · [Plate Carree](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/ProjectionName/91c87e1c-1c44-4c38-a746-cca0d0c57b01) · [Lambert Conic Conformal](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/ProjectionName/1daa2339-d062-4fc9-8526-43ff8d49282f) · [Polar Stereographic](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/ProjectionName/7f5b14de-09f4-40fb-ad42-8624eba29d43)
+
+### Worked Python Implementation: Exact WGS84 Forward/Inverse Projection and Parallax
+
+All equations, tables, and figures in this chapter are reproduced offline—requiring only `numpy` and `matplotlib`, with zero network access or cloud credentials—in `code/ch10_geo_projection_and_parallax.py`. The core forward and inverse geostationary routines below illustrate how compact, vectorized, and transparent the exact ellipsoidal math is when written directly from first principles:
+
+```python
+import numpy as np
+
+def geo_forward(lat_deg, lon_deg, lon_0_deg=-75.2, h_m=35786023.0,
+                a=6378137.0, b=6356752.31414, sweep="x"):
+    """Exact ellipsoidal (+proj=geos) forward projection -> (x_rad, y_rad)."""
+    phi = np.deg2rad(np.asarray(lat_deg, dtype=float))
+    dlam = np.deg2rad(((np.asarray(lon_deg, dtype=float) - lon_0_deg + 180.0) % 360.0) - 180.0)
+    e2, H = 1.0 - (b / a) ** 2, a + h_m
+
+    phi_c = np.arctan((1.0 - e2) * np.tan(phi))
+    r_c = b / np.sqrt(1.0 - e2 * np.cos(phi_c) ** 2)
+    vx = r_c * np.cos(phi_c) * np.cos(dlam)
+    vy = r_c * np.cos(phi_c) * np.sin(dlam)
+    vz = r_c * np.sin(phi_c)
+    sx = H - vx
+
+    visible = (sx * vx - vy * vy - (a / b) ** 2 * vz * vz) >= 0.0
+    if sweep == "x":
+        x_rad, y_rad = np.arctan2(vy, np.hypot(sx, vz)), np.arctan2(vz, sx)
+    else:
+        x_rad, y_rad = np.arctan2(vy, sx), np.arctan2(vz, np.hypot(sx, vy))
+    return np.where(visible, x_rad, np.nan), np.where(visible, y_rad, np.nan)
+```
+
+Running `python3 code/ch10_geo_projection_and_parallax.py` generates both chapter figures and prints a self-contained numerical audit verifying:
+
+1. **Sub-picodegree round-trip exactness**: Forward-then-inverse round-trip error `(lat, lon) -> (x, y) -> (lat, lon)` stays below **$9.0 \times 10^{-13}\;\mathrm{deg}$** ($< 0.1\;\mu\mathrm{m}$ on Earth's surface—more than six orders of magnitude tighter than the $10^{-6}\;\mathrm{deg}$ verification threshold) for both `sweep='x'` and `sweep='y'`, matching `pyproj` (`PROJ`) to $1.9\;\mathrm{nm}$.
+2. **Exact `sweep='x'` vs. `sweep='y'` error profile**: Reproduces the exact geodesic mismatch table across GOES-East ($0.000\;\mathrm{km}$ at nadir, $1.453\;\mathrm{km}$ at Miami, $10.791\;\mathrm{km}$ at Oklahoma City, $16.144\;\mathrm{km}$ at Denver, $26.828\;\mathrm{km}$ at Seattle, and $25.725\;\mathrm{km}$ over the North Atlantic).
+3. **Exact parallax inversion**: Verifies that `cloud_parallax_correct()` inverts `cloud_parallax_forward()` across all six operational storm scenarios (Miami, Oklahoma City, Denver, Tokyo, Seoul, Frankfurt at $z_c = 15\;\mathrm{km}$) to better than **$3.7 \times 10^{-13}\;\mathrm{deg}$**, while confirming that off-Earth space pixels (`geo_inverse(0.18, 0.18)`) and beyond-limb cities (`geo_forward(61.2, -149.9)` for Anchorage from GOES-East) cleanly return `NaN`.
+
+| Reference Location (GOES-East, $75.2^\circ\;\mathrm{W}$) | Round-Trip Error ($\mathrm{deg}$) | `sweep='x'` vs. `'y'` Error ($\mathrm{km}$) | Local VZA $\theta_v$ | $2\;\mathrm{km}$ IR Footprint ($\mathrm{GSD}_{\perp} \times \mathrm{GSD}_{\parallel}$) | Area Factor ($A/A_{\mathrm{nadir}}$) | $15\;\mathrm{km}$ Cloud Parallax Shift ($\mathrm{km}$) |
+|:---|:---|:---|:---|:---|:---|:---|
+| **Nadir** ($0.0^\circ\;\mathrm{N}, 75.2^\circ\;\mathrm{W}$) | $0.00 \times 10^{0}$ | $0.000$ | $0.00^\circ$ | $2.00 \times 2.00\;\mathrm{km}$ | $1.00\times$ | $0.00$ |
+| **Miami** ($25.8^\circ\;\mathrm{N}, 80.2^\circ\;\mathrm{W}$) | $4.26 \times 10^{-14}$ | $1.453$ | $30.65^\circ$ | $2.04 \times 2.37\;\mathrm{km}$ | $1.21\times$ | $8.90$ |
+| **Buenos Aires** ($34.6^\circ\;\mathrm{S}, 58.4^\circ\;\mathrm{W}$) | $1.85 \times 10^{-13}$ | $7.697$ | $44.01^\circ$ | $2.09 \times 2.90\;\mathrm{km}$ | $1.51\times$ | $14.51$ |
+| **Oklahoma City** ($35.5^\circ\;\mathrm{N}, 97.5^\circ\;\mathrm{W}$) | $7.11 \times 10^{-14}$ | $10.791$ | $47.51^\circ$ | $2.10 \times 3.11\;\mathrm{km}$ | $1.63\times$ | $16.41$ |
+| **Denver** ($39.7^\circ\;\mathrm{N}, 105.0^\circ\;\mathrm{W}$) | $2.13 \times 10^{-14}$ | $16.144$ | $55.23^\circ$ | $2.13 \times 3.74\;\mathrm{km}$ | $2.00\times$ | $21.67$ |
+| **Seattle** ($47.6^\circ\;\mathrm{N}, 122.3^\circ\;\mathrm{W}$) | $8.95 \times 10^{-13}$ | $26.828$ | $70.87^\circ$ | $2.22 \times 6.76\;\mathrm{km}$ | $3.74\times$ | $43.73$ |
+| **North Atlantic** ($50.0^\circ\;\mathrm{N}, 30.0^\circ\;\mathrm{W}$) | $4.83 \times 10^{-13}$ | $25.725$ | $71.28^\circ$ | $2.22 \times 6.91\;\mathrm{km}$ | $3.83\times$ | $44.79$ |
+
+: Quantitative geolocation, `sweep`-axis error, limb foreshortening, and $15\;\mathrm{km}$ cloud-top parallax verification table computed offline by `code/ch10_geo_projection_and_parallax.py` (GOES-East GRS80/WGS84 geometry). {#tbl-geo-verification}
+
+With radiometric calibration (Chapters 6–7), ground dissemination (Chapters 8–9), and sub-kilometer ellipsoidal geolocation (Chapter 10) firmly in place, we are ready in Part V to turn these navigated, calibrated multispectral arrays into quantitative geophysical retrievals, severe-weather nowcasting, numerical weather prediction data assimilation, and multi-decadal climate records.
+
+**NASA GCMD Keywords:** [GEOLOCATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/7a0ab5f9-2317-4217-a081-8d4a46eb5334) · [REPROJECTION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/40d4ba89-0e3d-4c6c-adef-87e08737d4db) · [RESAMPLING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/67239b1c-db58-4f67-a47a-c6f3ba95a16b) · [DATA VISUALIZATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/f4c2557c-e958-4ea4-b7fb-249469f2c0db)
+
+---
+
+## Further Reading, Wikipedia, and Video Resources
+
+- **Further Reading**: @ch10_moritz2000, @ch10_nga_wgs84, and @ch10_altamimi2023 for the GRS80, WGS84, and ITRF2020 geodetic reference foundations; @ch01_montenbruck2000 and @ch01_vallado2013 for orbital/attitude frame rotations, aberration, and light-time geometry; @ch10_kamel1996, @ch10_kelly1996, @ch10_tan2020, @ch10_gibbs2020, @ch10_carr2020glm, @ch10_yamamoto2020, and @ch05_lyu2017 for historical and next-generation INR engineering across GOES, Himawari, and Fengyun; @ch08_cgms03_xrit, @ch10_goesr_pug_vol3, @ch09_jma_hsd, @ch10_cf18, @ch09_hassell2017cf, and @ch10_proj_geos for exact normalized geostationary projection equations and CF-1.8/PROJ interoperability; @ch10_vicente2002, @ch10_bielinski2020, @ch10_heidinger2020, and @ch10_carr2020stereo for cloud-top parallax correction and GEO–GEO stereoscopy; and @ch10_snyder1987, @ch10_greene1986, and @ch09_raspaud2018pytroll for map-projection theory, Elliptical Weighted Averaging (EWA), and open-source PyTroll/Satpy resampling.
+- **Wikipedia (mapped to sections)**:
+  - *First-Principles Primer: Earth Shape, Coordinate Frames, and Seeing a Curved Planet*: [World Geodetic System](https://en.wikipedia.org/wiki/World_Geodetic_System); [GRS 80](https://en.wikipedia.org/wiki/GRS_80); [Geodetic coordinates](https://en.wikipedia.org/wiki/Geodetic_coordinates); [Earth-centered inertial](https://en.wikipedia.org/wiki/Earth-centered_inertial); [Earth-centered, Earth-fixed coordinate system](https://en.wikipedia.org/wiki/Earth-centered,_Earth-fixed_coordinate_system)
+  - *Image Navigation and Registration (INR)*: [Georeferencing](https://en.wikipedia.org/wiki/Georeferencing); [Image registration](https://en.wikipedia.org/wiki/Image_registration)
+  - *The CGMS Normalized Geostationary Projection (`+proj=geos`)*: [Climate and Forecast Metadata Conventions](https://en.wikipedia.org/wiki/Climate_and_Forecast_Metadata_Conventions); [PROJ](https://en.wikipedia.org/wiki/PROJ); [GeoTIFF](https://en.wikipedia.org/wiki/GeoTIFF)
+  - *Viewing Geometry, Limb Foreshortening, and Cloud-Top Parallax*: [Parallax](https://en.wikipedia.org/wiki/Parallax); [Geostationary orbit](https://en.wikipedia.org/wiki/Geostationary_orbit)
+  - *Reprojection, Resampling, and Reproducible Python Implementation*: [Map projection](https://en.wikipedia.org/wiki/Map_projection); [Bilinear interpolation](https://en.wikipedia.org/wiki/Bilinear_interpolation); [Bicubic interpolation](https://en.wikipedia.org/wiki/Bicubic_interpolation); [Image scaling](https://en.wikipedia.org/wiki/Image_scaling)
+- **YouTube (verified via oEmbed, mapped to sections)**:
+  - *Cloud-Top Parallax Causes, Effects, and Operational Storm-Warning Mitigation (GOES-R)*: [Satellite Parallax](https://www.youtube.com/watch?v=MJQYCNPiNzA) — `NWS Learning Office` (2017)
+  - *GOES-R ABI Flex-Mode Scanning and Fixed-Grid Full-Disk / Mesoscale Geometry*: [ABI Scan Mode Demonstration](https://www.youtube.com/watch?v=qCAPwgQR13w) — `NOAASatellites` (2016)
+  - *Himawari-8 Full-Disk Normalized Geostationary Imagery over the Western Pacific and Australia*: [Himawari-8: The weather comes alive](https://www.youtube.com/watch?v=d-GFADBBfcA) — `Bureau of Meteorology` (2015)
+  - *European Meteosat Geostationary Earth Observation Continuity (MSG to MTG)*: [Four decades of watching our weather from space](https://www.youtube.com/watch?v=530hl8S39VM) — `EUMETSAT` (2026)

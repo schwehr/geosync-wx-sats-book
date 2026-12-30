@@ -38,7 +38,11 @@ STAGE_DOC_MAP: dict[str, list[str]] = {
         "chapters/06-optical-imagers-mechanics-optics-detectors.qmd",
         "chapters/07-hyperspectral-sounders-lightning-space-weather-air-quality.qmd",
     ],
-    "4": [],
+    "4": [
+        "chapters/08-communications-protocols-and-ground-stations.qmd",
+        "chapters/09-operations-planning-ground-processing-software.qmd",
+        "chapters/10-geolocation-inr-and-map-projections.qmd",
+    ],
     "5": [],
     "6": [],
     "7": [],
