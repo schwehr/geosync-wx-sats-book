@@ -29,7 +29,11 @@ STAGE_DOC_MAP: dict[str, list[str]] = {
         "chapters/01-foundations-geo-orbits-radiative-transfer.qmd",
         "chapters/02-origins-politics-funding-global-governance.qmd",
     ],
-    "2": [],
+    "2": [
+        "chapters/03-spacecraft-bus-primer-and-goes-hardware.qmd",
+        "chapters/04-meteosat-and-himawari-spacecraft.qmd",
+        "chapters/05-fengyun-insat-cheollian-elektro-spacecraft.qmd",
+    ],
     "3": [],
     "4": [],
     "5": [],
@@ -483,15 +487,33 @@ def main() -> int:
                 print(f"  [DOI OK] {doi} -> cached")
                 continue
             api_url = f"https://api.crossref.org/works/{urllib.parse.quote(doi, safe='')}"
-            req = urllib.request.Request(api_url, headers={"User-Agent": "geosync-weather-sats/1.0 (mailto:schwehr@example.org)"})
-            try:
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    if resp.status == 200:
-                        print(f"  [DOI OK] {doi} -> Crossref HTTP 200")
-                        doi_cache[ck] = {"ts": time.time(), "msg": "Crossref 200"}
-                        updated_doi = True
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"Broken DOI {doi}: Crossref check failed ({exc})")
+            ok_doi = False
+            last_exc: Exception | None = None
+            for attempt in range(4):
+                time.sleep(0.15 * (attempt + 1))
+                req = urllib.request.Request(api_url, headers={"User-Agent": "geosync-weather-sats/1.0 (mailto:schwehr@example.org)"})
+                try:
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        if resp.status == 200:
+                            print(f"  [DOI OK] {doi} -> Crossref HTTP 200")
+                            doi_cache[ck] = {"ts": time.time(), "msg": "Crossref 200"}
+                            updated_doi = True
+                            ok_doi = True
+                            break
+                except urllib.error.HTTPError as exc:
+                    last_exc = exc
+                    if exc.code in {429, 502, 503, 504} and attempt < 3:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    last_exc = exc
+                    if attempt < 3:
+                        time.sleep(1.0 * (attempt + 1))
+                        continue
+                    break
+            if not ok_doi:
+                errors.append(f"Broken DOI {doi}: Crossref check failed ({last_exc})")
         if updated_doi:
             doi_cache_path.write_text(json.dumps(doi_cache, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 

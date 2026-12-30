@@ -17,6 +17,11 @@ book:
       chapters:
         - chapters/01-foundations-geo-orbits-radiative-transfer.qmd
         - chapters/02-origins-politics-funding-global-governance.qmd
+    - part: "Part II: Spacecraft Bus Engineering, Avionics, Propulsion, Deployment, and Failures"
+      chapters:
+        - chapters/03-spacecraft-bus-primer-and-goes-hardware.qmd
+        - chapters/04-meteosat-and-himawari-spacecraft.qmd
+        - chapters/05-fengyun-insat-cheollian-elektro-spacecraft.qmd
 
 bibliography: references.bib
 cite-method: citeproc

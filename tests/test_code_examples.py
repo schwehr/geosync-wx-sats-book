@@ -89,3 +89,61 @@ def test_ch01_geo_orbits_and_radiative_transfer():
 
     assert (ROOT / "figures" / "fig01_geo_eclipse_and_drift.png").exists()
     assert (ROOT / "figures" / "fig01_geo_spectral_windows.png").exists()
+
+
+def test_ch03_geo_power_propulsion_budget():
+    mod = _load_module(
+        "code/ch03_geo_power_propulsion_budget.py",
+        "ch03_geo_power_propulsion_budget",
+    )
+    assert 4120.0 < mod.solar_array_power_curve(15.0, 5100.0, 0.014) < 4135.0
+    assert abs(mod.solar_array_power_curve(0.0, 5100.0, 0.014) - 5100.0) < 1e-9
+    assert 17.5 < mod.solar_array_area_m2(5100.0, cell_efficiency=0.295) < 18.5
+
+    bat = mod.eclipse_battery_sizing(3800.0)
+    assert 4520.0 < bat["delivered_energy_wh"] < 4535.0
+    assert 6700.0 < bat["nameplate_energy_wh"] < 6720.0
+    assert 95.0 < bat["capacity_ah"] < 96.5
+    assert 53.0 < bat["battery_mass_kg"] < 54.5
+
+    assert 0.435 < mod.tsiolkovsky_propellant_fraction(1836.0, 324.0) < 0.445
+    bud = mod.geo_mission_delta_v_budget(15.0)
+    assert abs(bud["dv_ns_sk_m_s"] - 712.5) < 1e-6
+    assert 780.0 < bud["dv_on_orbit_m_s"] < 786.0
+    assert 2615.0 < bud["dv_total_m_s"] < 2625.0
+
+    hyb = mod.hybrid_propulsion_mass_fraction(15.0)
+    assert 0.470 < hyb["total_prop_fraction"] < 0.476
+    assert 0.440 < hyb["gto_prop_fraction"] < 0.446
+    assert 0.028 < hyb["sk_prop_fraction"] < 0.033
+
+    dm = mod.hybrid_propulsion_mass_fraction(
+        15.0, isp_chem_s=324.0, isp_sk_s=225.0, sk_cosine_loss_factor=1.05
+    )
+    assert 0.610 < dm["total_prop_fraction"] < 0.617
+    assert 0.273 < mod.all_electric_geo_propellant_fraction(15.0) < 0.280
+    assert (ROOT / "figures" / "fig03_geo_stationkeeping_power.png").exists()
+
+
+def test_ch05_global_bus_comparison():
+    import math
+
+    mod = _load_module("code/ch05_global_bus_comparison.py", "ch05_global_bus_comparison")
+    geo = mod.get_global_geo_bus_dataset(include_heo=False)
+    all_recs = mod.get_global_geo_bus_dataset(include_heo=True)
+    assert len(geo) == 17 and len(all_recs) == 18
+    assert len({r["fleet"] for r in geo}) == 7
+    assert all(r["specific_power_w_kg"] > 0 for r in all_recs)
+
+    assert 0.592 < mod.specific_power_w_per_kg(3200.0, 5400.0) < 0.593
+    assert 0.217 < mod.specific_power_w_per_kg(300.0, 1380.0) < 0.218
+    assert abs(mod.spin_vs_three_axis_power_ratio() - math.pi) < 1e-12
+    assert 0.600 < mod.propellant_mass_fraction(2275.0, 907.0) < 0.603
+    assert 2835.0 < mod.tsiolkovsky_delta_v_m_s(2275.0, 907.0, 315.0) < 2845.0
+
+    summ = mod.summarize_by_stabilization()
+    assert summ["spin"]["count"] == 4.0 and summ["3-axis"]["count"] == 13.0
+    assert summ["3-axis"]["mean_eol_power_w"] > 5.0 * summ["spin"]["mean_eol_power_w"]
+    fleets = mod.fleet_evolution_metrics()
+    assert len(fleets) == 7
+    assert (ROOT / "figures" / "fig05_global_geo_bus_comparison.png").exists()
