@@ -422,3 +422,25 @@ def test_ch13_algorithms_rgb_amv_fire():
     assert cm["csi"] == 0.0
     assert mod.compute_fractions_skill_score(fcst, obs, threshold=1.0, neighborhood_px=17) > 0.5
     assert (ROOT / "figures" / "fig13_geo_algorithms_fire_amv.png").exists()
+
+
+def test_ch14_constellation_trade_space():
+    mod = _load_module(
+        "code/ch14_constellation_trade_space.py",
+        "ch14_constellation_trade_space",
+    )
+    assert 2.78 < mod.required_aperture_m(0.64e-6, 35786.0, 10.0) < 2.80
+    assert 0.23 < mod.required_aperture_m(10.8e-6, 35786.0, 2000.0) < 0.25
+    assert 7.10 < mod.required_aperture_m(mod.C_LIGHT_M_S / 183e9, 35786.0, 10000.0) < 7.20
+    ap = mod.required_aperture_m(0.64e-6, 35786.0, 500.0)
+    assert abs(mod.diffraction_gsd_m(0.64e-6, 35786.0, ap) - 500.0) < 1e-9
+
+    assert 5930.0 < mod.circular_orbital_period_s(705.0) < 5940.0
+    assert 180.0 < mod.leo_swath_width_km(705.0, 7.5) < 190.0
+    assert 15.9 < mod.equatorial_revisit_hours(705.0, 185.0, 1, True, 0.073) / 24.0 < 16.2
+
+    diff_db = mod.free_space_path_loss_db(35786.0, 8.2) - mod.free_space_path_loss_db(705.0, 8.2)
+    assert 34.0 < diff_db < 34.2
+    assert len(mod.get_eo_trade_space_catalog()) == 18
+    assert len(mod.get_geo_spacecraft_class_catalog()) == 12
+    assert (ROOT / "figures" / "fig14_orbit_resolution_cadence_trade.png").exists()

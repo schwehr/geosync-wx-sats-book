@@ -48,7 +48,12 @@ STAGE_DOC_MAP: dict[str, list[str]] = {
         "chapters/12-user-software-ecosystems-geo-and-landsat-heritage.qmd",
         "chapters/13-algorithms-and-scientific-community-research.qmd",
     ],
-    "6": [],
+    "6": [
+        "chapters/14-comparisons-geo-fleet-remote-sensing-and-geo-spacecraft.qmd",
+        "chapters/15-cross-program-influence-geo-weather-and-landsat.qmd",
+        "chapters/16-wmo-global-coordination-and-next-generation-upgrades.qmd",
+        "chapters/17-key-people-companies-organizations-chronology.qmd",
+    ],
     "7": [],
     "8": [],
 }

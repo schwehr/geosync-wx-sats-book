@@ -36,6 +36,12 @@ book:
         - chapters/11-cloud-platforms-and-public-data-programs.qmd
         - chapters/12-user-software-ecosystems-geo-and-landsat-heritage.qmd
         - chapters/13-algorithms-and-scientific-community-research.qmd
+    - part: "Part VI: Comparisons, Landsat's Legacy, WMO Coordination, and People"
+      chapters:
+        - chapters/14-comparisons-geo-fleet-remote-sensing-and-geo-spacecraft.qmd
+        - chapters/15-cross-program-influence-geo-weather-and-landsat.qmd
+        - chapters/16-wmo-global-coordination-and-next-generation-upgrades.qmd
+        - chapters/17-key-people-companies-organizations-chronology.qmd
 
 bibliography: references.bib
 cite-method: citeproc
