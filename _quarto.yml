@@ -22,6 +22,10 @@ book:
         - chapters/03-spacecraft-bus-primer-and-goes-hardware.qmd
         - chapters/04-meteosat-and-himawari-spacecraft.qmd
         - chapters/05-fengyun-insat-cheollian-elektro-spacecraft.qmd
+    - part: "Part III: Sensor Hardware, Optics, Detector Physics, Calibration, and Auxiliary Payloads"
+      chapters:
+        - chapters/06-optical-imagers-mechanics-optics-detectors.qmd
+        - chapters/07-hyperspectral-sounders-lightning-space-weather-air-quality.qmd
 
 bibliography: references.bib
 cite-method: citeproc

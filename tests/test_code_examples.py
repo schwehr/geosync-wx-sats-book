@@ -147,3 +147,75 @@ def test_ch05_global_bus_comparison():
     fleets = mod.fleet_evolution_metrics()
     assert len(fleets) == 7
     assert (ROOT / "figures" / "fig05_global_geo_bus_comparison.png").exists()
+
+
+def test_ch06_spectral_bands_and_calibration():
+    mod = _load_module(
+        "code/ch06_spectral_bands_and_calibration.py",
+        "ch06_spectral_bands_and_calibration",
+    )
+    assert 2.75 < mod.diffraction_limit_urad(0.64, 0.28) < 2.82
+    assert 53.4 < mod.diffraction_limit_urad(12.3, 0.28) < 53.8
+    assert 0.098 < mod.diffraction_ground_footprint_km(0.64, 0.28) < 0.102
+    assert 1.90 < mod.diffraction_ground_footprint_km(12.3, 0.28) < 1.94
+    assert 0.93 < mod.diffraction_ground_footprint_km(10.8, 0.50) < 0.96
+
+    limb = mod.igfov_and_gsd_km(55.888, 1.0, nadir_angle_deg=8.2)
+    assert 70.0 < limb["view_zenith_deg"] < 71.0
+    assert 3.60 < limb["area_stretch_factor"] < 3.75
+    assert mod.diffraction_mtf(0.0) == 1.0 and mod.diffraction_mtf(1.0) == 0.0
+    assert 0.38 < mod.diffraction_mtf(0.5) < 0.40
+
+    assert 1.10 < mod.semiconductor_cutoff_wavelength_um(1.12) < 1.12
+    assert 1.66 < mod.semiconductor_cutoff_wavelength_um(0.74) < 1.69
+    assert 5.35 < mod.semiconductor_cutoff_wavelength_um(0.23) < 5.43
+    assert 11.15 < mod.hgcdte_cutoff_um(0.220, 60.0) < 11.35
+
+    rad = mod.planck_radiance_w_m2_sr_um(10.35, 300.0)
+    assert abs(mod.brightness_temperature_k(10.35, rad) - 300.0) < 1e-9
+    bud = mod.calibration_uncertainty_budget_k(10.35, 300.0)
+    assert 0.090 < bud["rss_1sigma_k"] < 0.098
+    assert 0.180 < bud["expanded_k2_k"] < 0.195
+
+    summ = mod.summarize_imager_catalog()
+    assert len(summ) == 8
+    assert summ["ABI"]["has_green_051"] is False
+    assert summ["AHI"]["has_green_051"] is True
+    assert summ["AMI"]["has_green_051"] is True and summ["AMI"]["has_cirrus_138"] is True
+    assert summ["FCI"]["min_ir_gsd_km"] == 1.0
+    assert (ROOT / "figures" / "fig06_geo_imager_spectral_bands.png").exists()
+
+
+def test_ch07_sounding_weighting_functions():
+    import numpy as np
+
+    mod = _load_module(
+        "code/ch07_sounding_weighting_functions.py",
+        "ch07_sounding_weighting_functions",
+    )
+    assert abs(mod.standard_atmosphere_altitude_km(1013.25)) < 1e-9
+    assert 10.99 < mod.standard_atmosphere_altitude_km(226.3206) < 11.01
+    assert 226.30 < mod.standard_atmosphere_pressure_hpa(11.0) < 226.35
+    assert mod.clear_sky_transmittance(500.0, 4.0, 2.0, 60.0) < mod.clear_sky_transmittance(500.0, 4.0, 2.0, 0.0)
+
+    p_grid = np.geomspace(10.0, 1013.25, 600)
+    tau_520 = (1013.25 / 520.0) ** 2.0
+    w_n = mod.weighting_function_lnp(p_grid, tau_520, 2.0, normalize=True)
+    w_b = mod.band_averaged_weighting_function(p_grid, tau_520, 2.0, spectral_spread_dex=0.75, n_sub=51, normalize=True)
+    fn = mod.weighting_function_fwhm_km(p_grid, w_n)
+    fb = mod.weighting_function_fwhm_km(p_grid, w_b)
+    assert 515.0 < fn["peak_pressure_hpa"] < 522.0
+    assert fb["fwhm_km"] > fn["fwhm_km"]
+
+    box = mod.fts_spectral_resolution_cm1(0.8, "boxcar")
+    ham = mod.fts_spectral_resolution_cm1(0.8, "hamming")
+    assert abs(box["sampling_cm1"] - 0.625) < 1e-12
+    assert ham["fwhm_cm1"] > box["fwhm_cm1"]
+    assert abs(mod.spectral_resolving_power(700.0, 0.625) - 1120.0) < 1e-9
+
+    narrow = mod.lightning_snr_passband_gain(0.25, 0.05, 1.1)
+    wide = mod.lightning_snr_passband_gain(0.25, 0.05, 100.0)
+    assert 90.9 < narrow["signal_to_background_ratio"] / wide["signal_to_background_ratio"] < 91.0
+    assert abs(mod.gsics_double_difference(250.35, 250.10, 249.80, 249.70) - 0.15) < 1e-9
+    assert len(mod.SOUNDING_INSTRUMENT_CATALOG) == 9
+    assert (ROOT / "figures" / "fig07_sounding_weighting_functions.png").exists()
