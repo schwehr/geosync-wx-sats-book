@@ -25,7 +25,10 @@ STAGE_DOC_MAP: dict[str, list[str]] = {
         "index.qmd",
         "chapters/00-introduction-geo-constellation-in-action.qmd",
     ],
-    "1": [],
+    "1": [
+        "chapters/01-foundations-geo-orbits-radiative-transfer.qmd",
+        "chapters/02-origins-politics-funding-global-governance.qmd",
+    ],
     "2": [],
     "3": [],
     "4": [],

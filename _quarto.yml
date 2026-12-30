@@ -13,6 +13,10 @@ book:
     - part: "Part 0: Introduction"
       chapters:
         - chapters/00-introduction-geo-constellation-in-action.qmd
+    - part: "Part I: Physics, Orbital Mechanics, Politics, Funding, and Governance"
+      chapters:
+        - chapters/01-foundations-geo-orbits-radiative-transfer.qmd
+        - chapters/02-origins-politics-funding-global-governance.qmd
 
 bibliography: references.bib
 cite-method: citeproc
