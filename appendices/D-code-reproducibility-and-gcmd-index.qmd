@@ -175,7 +175,7 @@ To achieve cryptographic-grade vocabulary grounding, `scripts/fetch_gcmd_kms.py`
 
 ## Summary of Verified Defects and Proposed Keywords (`BUGS.md`) {#sec-appD-bugs}
 
-Systematic verification against live APIs, primary agency specifications, and executable software revealed substantial metadata drift across public scientific vocabularies, encyclopedias, agency registries, and cloud platforms. Rather than silently routing around these discrepancies, every verified defect discovered during Stages 0a–6 is logged with exact UUIDs, API payloads, HTTP status codes, and suggested fixes in the repository's top-level `BUGS.md`. As of December 30, 2026 (including Stage 7 appendix audits), `BUGS.md` contains **156 verified entries** across five structured categories (@tbl-appD-bugs-summary).
+Systematic verification against live APIs, primary agency specifications, and executable software revealed substantial metadata drift across public scientific vocabularies, encyclopedias, agency registries, and cloud platforms. Rather than silently routing around these discrepancies, every verified defect discovered during Stages 0a–7 is logged with exact UUIDs, API payloads, HTTP status codes, and suggested fixes in the repository's top-level `BUGS.md`. As of December 30, 2026 (including Stage 7 appendix audits), `BUGS.md` contains **156 verified entries** across five structured categories (@tbl-appD-bugs-summary).
 
 | `BUGS.md` Section | ID Range | Verified Entries (Dec 30, 2026) | Scope of Logged Findings |
 |:---|:---|---:|:---|

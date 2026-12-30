@@ -85,7 +85,7 @@ FLEET_TRUECOLOR_BANDS: dict[str, dict[str, Any]] = {
         "synthetic_green": False,
         "notes": "Native 0.51 um green (1 km) and 0.64 um red (0.5 km).",
     },
-    "FY-4B/4C AGRI": {
+    "FY-4A/4B AGRI": {
         "satpy_reader": "agri_fy4b_l1",
         "sweep_axis": "y",
         "blue_um": 0.47,
@@ -94,7 +94,7 @@ FLEET_TRUECOLOR_BANDS: dict[str, dict[str, Any]] = {
         "nir_um": 0.825,
         "ir_clean_um": 10.80,
         "green_mode": "synthetic_bah2018",
-        "notes": "AGRI lacks native green; FY-4B GHI (satpy reader ghi_l1) adds 250 m panchromatic & 500 m visible.",
+        "notes": "FY-4A/4B AGRI lacks native green; FY-4B GHI (satpy reader ghi_l1) adds 250 m pan/500 m VIS; FY-4C 19-ch AGRI adds 0.525 um green.",
     },
     "INSAT-3DR/3DS Imager": {
         "satpy_reader": "insat3d_img_l1b_h5",

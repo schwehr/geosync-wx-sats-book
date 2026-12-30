@@ -420,7 +420,7 @@ SOUNDING_INSTRUMENT_CATALOG: list[dict[str, Any]] = [
     },
     {
         "id": "fy4bc_giirs",
-        "label": "FY-4B/4C GIIRS-2/3 (1,682 ch, 12 km)",
+        "label": "FY-4B GIIRS-2 (1,682 ch, 12 km; 4C GIIRS-3 ~1,730 ch, 8 km)",
         "epoch": "Hyperspectral GEO FTS",
         "orbit": "GEO",
         "ir_channels": 1682,
@@ -659,7 +659,7 @@ def plot_sounding_weighting_functions(
         "goes_vas": "GOES-4–7 VAS (12 IR ch)",
         "goes_ip_sounder": "GOES-8–15 & INSAT-3D/3DR/3DS\nSounders (18 IR ch, 10 km)",
         "fy4a_giirs": "FY-4A GIIRS\n(1,650 ch, 16 km)",
-        "fy4bc_giirs": "FY-4B/4C GIIRS-2/3\n(1,682 ch, 12 km)",
+        "fy4bc_giirs": "FY-4B GIIRS-2 (1,682 ch, 12 km)\n& FY-4C GIIRS-3 (~1,730 ch, 8 km)",
         "mtgs1_irs": "MTG-S1 IRS\n(1,960 ch, 4 km, Op. Oct 2026)",
         "ghms_gxs": "Himawari-10 GHMS (FY2030*)\n& GeoXO GXS (2032+*)",
         "leo_cris": "JPSS CrIS (2,211 ch, LEO ref.)",
