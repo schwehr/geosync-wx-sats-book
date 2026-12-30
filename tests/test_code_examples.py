@@ -286,3 +286,139 @@ def test_ch10_geo_projection_and_parallax():
 
     assert (ROOT / "figures" / "fig10_geo_projection_and_foreshortening.png").exists()
     assert (ROOT / "figures" / "fig10_cloud_parallax_geometry.png").exists()
+
+
+def test_ch11_cloud_platforms_examples():
+    from datetime import datetime, timezone
+
+    mod = _load_module(
+        "code/ch11_cloud_platforms_examples.py",
+        "ch11_cloud_platforms_examples",
+    )
+    parsed = mod.parse_goes_abi_filename(
+        "ABI-L1b-RadF/2026/001/00/OR_ABI-L1b-RadF-M6C01_G19_s20260010000226_e20260010009534_c20260010009582.nc"
+    )
+    assert parsed["spacecraft"] == "G19"
+    assert parsed["satellite_number"] == 19
+    assert parsed["scan_mode"] == 6
+    assert parsed["channel"] == 1
+    assert abs(parsed["scan_duration_s"] - 570.8) < 1e-6
+    assert abs(parsed["processing_latency_s"] - 4.8) < 1e-6
+
+    p = mod.build_nodd_goes_prefix(19, "ABI-L2-MCMIPF", datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc))
+    assert p["aws_s3_uri"] == "s3://noaa-goes19/ABI-L2-MCMIPF/2026/001/00/"
+    assert p["gcs_uri"] == "gs://gcp-public-data-goes-19/ABI-L2-MCMIPF/2026/001/00/"
+    assert "--no-sign-request" in p["aws_cli_command"]
+    assert "UNSIGNED" in p["boto3_unsigned_hint"]
+
+    h = mod.build_himawari_s3_prefix(9, datetime(2026, 1, 1, 0, 17, tzinfo=timezone.utc))
+    assert h["aws_s3_uri"] == "s3://noaa-himawari9/AHI-L1b-FLDK/2026/01/01/0010/"
+
+    c = mod.compute_egress_vs_colocated_cost(100.0, 12, n_external_users=10)
+    assert abs(c["storage_cost_usd"] - 27600.0) < 1e-6
+    assert abs(c["download_egress_cost_usd"] - 90000.0) < 1e-6
+    assert 3.06 < c["breakeven_downloads_vs_storage"] < 3.07
+
+    r_nc = mod.estimate_http_range_amplification(266.0, 256.0, 0.05, format_type="netcdf4_classic")
+    r_kc = mod.estimate_http_range_amplification(266.0, 256.0, 0.05, format_type="kerchunk")
+    r_zr = mod.estimate_http_range_amplification(266.0, 256.0, 0.05, format_type="zarr_v3_sharded")
+    assert r_nc["estimated_latency_ms"] > r_kc["estimated_latency_ms"] > r_zr["estimated_latency_ms"]
+
+    sg = mod.synthetic_green_reflectance(0.18, 0.14, 0.42)
+    assert abs(sg["green_linear"] - 0.186) < 1e-12
+
+    fire = mod.fire_hotspot_btd_detector(345.0, 298.0)
+    cool = mod.fire_hotspot_btd_detector(295.0, 293.0)
+    assert abs(fire["btd_k"] - 47.0) < 1e-9 and fire["is_fire"] is True
+    assert cool["is_fire"] is False
+
+    fixed, swapped = mod.normalize_stac_bbox([-5433892.69, 5433892.69, 5433893.21, -5433893.21])
+    assert swapped is True
+    assert fixed == [-5433892.69, -5433893.21, 5433893.21, 5433892.69]
+
+    cat = mod.get_cloud_platform_catalog()
+    assert len(cat) == 10
+    assert sum(1 for item in cat if item["has_goes19"]) == 4
+    assert (ROOT / "code" / "gee" / "goes_abi_truecolor_fire.js").exists()
+
+
+def test_ch12_satpy_and_truecolor_rgb():
+    import numpy as np
+
+    mod = _load_module(
+        "code/ch12_satpy_and_truecolor_rgb.py",
+        "ch12_satpy_and_truecolor_rgb",
+    )
+    assert len(mod.FLEET_TRUECOLOR_BANDS) == 8
+    assert mod.FLEET_TRUECOLOR_BANDS["GOES-R ABI (GOES-18/19)"]["sweep_axis"] == "x"
+    non_goes = [v["sweep_axis"] for k, v in mod.FLEET_TRUECOLOR_BANDS.items() if "GOES-R" not in k]
+    assert all(ax == "y" for ax in non_goes)
+
+    assert 0.18 < mod.rayleigh_optical_depth(0.47) < 0.19
+    assert 0.015 < mod.rayleigh_optical_depth(0.86) < 0.017
+    assert float(mod.rayleigh_reflectance_single_scatter(0.47, 92.0, 30.0)) == 0.0
+    assert 0.06 < float(mod.rayleigh_reflectance_single_scatter(0.47, 35.0, 42.0, 60.0)) < 0.075
+
+    scene = mod.generate_synthetic_scene(height=32, width=32)
+    out = mod.build_truecolor_pipeline(
+        scene["red"],
+        scene["blue"],
+        scene["nir"],
+        scene["ir103_bt_k"],
+        scene["sza_deg"],
+        scene["vza_deg"],
+    )
+    assert out["green_mode"] == "synthetic_bah2018"
+    assert out["rgb_daynight_uint8"].shape == (32, 32, 3)
+    assert out["rgb_daynight_uint8"].dtype == np.uint8
+
+    # Verify NaN/Inf safety in uint8 scaler
+    u = mod.scale_rgb_to_uint8(np.array([np.nan, np.inf, -np.inf, 0.5], dtype=np.float32))
+    assert u.dtype == np.uint8 and int(u[3]) in (127, 128)
+    assert "abi_l1b" in mod.satpy_multifleet_snippet("abi_l1b")
+
+
+def test_ch13_algorithms_rgb_amv_fire():
+    import numpy as np
+
+    mod = _load_module(
+        "code/ch13_algorithms_rgb_amv_fire.py",
+        "ch13_algorithms_rgb_amv_fire",
+    )
+    # Planck round-trip
+    rad = mod.planck_radiance_um(3.89, 950.0)
+    assert abs(mod.inverse_planck_bt_k(3.89, rad) - 950.0) < 1e-8
+
+    # Dozier sub-pixel fire unmixing & Wooster FRP
+    l_mir, l_tir = mod.dozier_forward_radiance(950.0, 0.0020, 300.0)
+    sol = mod.solve_dozier_subpixel_fire(l_mir, l_tir, 300.0, pixel_area_km2=4.0)
+    assert sol["converged"] is True
+    assert abs(sol["fire_temp_k"] - 950.0) < 1e-3
+    assert abs(sol["fire_fraction"] - 0.0020) < 1e-5
+    l_mir_bg, _ = mod.dozier_forward_radiance(300.0, 0.0, 300.0)
+    frp_w = mod.compute_wooster_frp_mw(l_mir, l_mir_bg, pixel_area_km2=4.0)
+    assert 390.0 < frp_w < 430.0
+
+    # FFT normalized cross-correlation AMV tracking
+    f0, f1 = mod.generate_synthetic_cloud_pair(true_dx_px=6.3, true_dy_px=-4.2, seed=42)
+    amv = mod.track_amv_fft_ncc(f0, f1, template_size=32, max_lag_px=16)
+    assert abs(amv["dx_px"] - 6.3) < 0.5
+    assert abs(amv["dy_px"] - (-4.2)) < 0.5
+    assert amv["peak_ncc"] > 0.9
+
+    # Dust RGB, ash reverse absorption, and synthetic green
+    rgb = mod.compute_eumetsat_dust_rgb(289.0, 290.0, 292.0)
+    assert rgb.shape == (3,) and np.all((rgb >= 0.0) & (rgb <= 1.0))
+    ash = mod.compute_ash_reverse_absorption_btd(240.0, 243.0)
+    assert ash["btd_108_120_k"] == -3.0 and ash["ash_flag"] is True
+    assert abs(mod.compute_bah_synthetic_green(0.12, 0.10, 0.45) - 0.144) < 1e-9
+
+    # Double-penalty demo: shifted storm cell -> low CSI, higher large-scale FSS
+    obs = np.zeros((40, 40), dtype=float)
+    fcst = np.zeros((40, 40), dtype=float)
+    obs[15:21, 15:21] = 10.0
+    fcst[15:21, 22:28] = 10.0
+    cm = mod.compute_contingency_metrics(fcst, obs, threshold=1.0)
+    assert cm["csi"] == 0.0
+    assert mod.compute_fractions_skill_score(fcst, obs, threshold=1.0, neighborhood_px=17) > 0.5
+    assert (ROOT / "figures" / "fig13_geo_algorithms_fire_amv.png").exists()

@@ -1,0 +1,387 @@
+# Cloud Platforms, Open Data Programs, and Scalable Access {#sec-ch11}
+
+For the first half-century of geostationary meteorology, obtaining satellite observations meant either erecting a parabolic dish on a roof (Chapter 8) or submitting batch tape-and-FTP orders to a national archive and waiting hours or days for gigabytes of files to trickle onto a local hard drive. That download-first paradigm broke completely when third-generation geostationary imagers and lightning mappers entered operational service. A single National Oceanic and Atmospheric Administration (**NOAA**) Geostationary Operational Environmental Satellite-R (**GOES-R**) spacecraft generates more than $2\;\mathrm{TB}$ of Level 1b and Level 2+ products every day; multiplying across two operational GOES positions, Europe's Meteosat Third Generation (**MTG**), Japan's `Himawari-9`, China's `FengYun-4` (**FY-4**), India's `INSAT-3DR`/`INSAT-3DS`, South Korea's `GEO-KOMPSAT-2A` (**GK-2A**), and Russia's `Elektro-L` constellation yields an aggregate global geostationary Earth orbit (**GEO**) archive growing by multiple petabytes per year.
+
+No individual university laboratory, startup, or national meteorological service can economically mirror the entire global GEO ring onto local disk arrays. Instead, over the decade from 2015 to 2026, meteorological data dissemination underwent a structural inversion: **bring the computation to the data** inside commercial and intergovernmental cloud object stores. Moving from plain-language first principles to cloud storage economics, live bucket grammars, anonymous programmatic access, server-side Earth Engine workflows, SpatioTemporal Asset Catalog (**STAC**) architectures, and international agency portals across all seven GEO fleets, this chapter provides an operational guide anchored to **December 30, 2026**.
+
+---
+
+## First-Principles Primer: Why Petabyte Weather Data Moved to the Cloud {#sec-ch11-primer}
+
+### The Download Bottleneck, Egress Economics, and Analysis-Ready Cloud Data {#sec-ch11-egress-arcos}
+
+Imagine a researcher who needs to check one paragraph on page 412 of ten thousand different reference books. Under the traditional **download-first** paradigm—typified by legacy File Transfer Protocol (**FTP**) servers and tape-backed archives such as NOAA's Comprehensive Large Array-data Stewardship System (**CLASS**) [@ch09_noaa_class]—the library forces the researcher to load all ten thousand physical volumes into a fleet of delivery trucks, haul them across town to a private basement, unpack them, read one paragraph per book, and pay for basement shelving forever. In the **compute-next-to-data** cloud paradigm, one canonical copy of the library sits in a shared reading room; ten thousand researchers walk into the reading room with lightweight notebooks, read only the exact byte ranges corresponding to page 412, and carry home only a few kilobytes of summary results.
+
+Three foundational software and networking primitives make that shared reading room possible [@ch09_abernathey2021cloud; @ch11_vance2019cloud]:
+
+1. **Flat Cloud Object Storage**: Services such as Amazon Simple Storage Service (**S3**), Google Cloud Storage (**GCS**), and Microsoft **Azure Blob Storage** abandon hierarchical POSIX filesystems in favor of globally addressable key–value buckets accessed over Hypertext Transfer Protocol Secure (**HTTPS**). Objects are immutable, durably replicated across multiple availability zones, and readable simultaneously by thousands of parallel worker nodes without saturating a single file server.
+2. **HTTP `Range` Requests**: Standardized in RFC 9110, the `Range: bytes=start-end` header lets a client retrieve an arbitrary byte slice from the middle of a multi-gigabyte remote object without downloading the entire file. Combined with asynchronous input/output (**I/O**) concurrency, a distributed cluster can pull tens of gigabytes per second directly from object storage into random-access memory (**RAM**).
+3. **Analysis-Ready, Cloud-Optimized (ARCO) Formats and STAC**: Legacy archival files—monolithic Hierarchical Data Format version 5 (**HDF5**) or Network Common Data Form version 4 (**NetCDF-4**) files compressed with tiny internal `zlib` chunks—were designed for spinning disks, not HTTP object stores. Opening a single remote NetCDF-4 file often triggers four to ten sequential HTTP `Range` round-trips just to parse the HDF5 superblock and B-tree chunk index before the first pixel arrives [@ch09_abernathey2021cloud]. Modern ARCO standards eliminate that penalty:
+   - **Cloud-Optimized GeoTIFF (COG)**: An Open Geospatial Consortium (**OGC**) standardized GeoTIFF layout that places its Image File Directory (**IFD**) header at the start of the file, organizes pixels into regular internal tiles, and bundles reduced-resolution pyramid overviews so map clients and dynamic tile servers fetch exact zoom tiles in two HTTP requests [@ch11_cog_spec].
+   - **Zarr (v2 and v3)**: A cloud-native $N$-dimensional array format that stores metadata in lightweight JavaScript Object Notation (**JSON**) documents (`zarr.json` in v3) and writes each multidimensional chunk—or coalesced **shard** in Zarr v3—as an independent compressed object (using fast `Blosc`/`Zstd` codecs) readable in parallel [@ch09_zarr].
+   - **Kerchunk and Icechunk**: Because agencies still archive operational GEO streams in native NetCDF-4/HDF5, **Kerchunk** scans archival files once and writes a small virtual reference table (JSON or Apache Parquet) mapping Zarr chunk coordinates directly to `(URL, byte_offset, byte_length)` tuples inside the untouched NetCDF-4 files [@ch11_kerchunk_docs]. **Icechunk** extends this vision into a transactional, version-controlled open-source tensor storage engine over object storage, providing atomic snapshots and concurrent writes without corrupting multi-petabyte weather archives [@ch11_icechunk_docs].
+   - **SpatioTemporal Asset Catalog (STAC)**: A lightweight, JSON-based RESTful metadata standard enabling uniform space–time search across heterogeneous satellite collections, linking each scene ("Item") to its underlying cloud object URIs ("Assets") [@ch09_stac].
+
+Why do commercial cloud providers host petabytes of public weather data for free? The answer lies in **asymmetric cloud egress economics**. Storing $V$ terabytes of standard cloud object data for $M$ months costs far less than transferring that same data out over the public internet (**egress**) to $N$ external users:
+
+$$C_{\text{download}} = V\,M\,c_{\text{store}} + N\,V\,c_{\text{egress}}, \qquad C_{\text{colocated}} = V\,M\,c_{\text{store}} + N\,V\!\left(c_{\text{compute}} + f_{\text{out}}\,c_{\text{egress}}\right),$$
+
+where:
+
+- $C_{\text{download}}$ is total ecosystem expenditure under the download-first paradigm ($\mathrm{USD}$),
+- $C_{\text{colocated}}$ is total ecosystem expenditure under the compute-next-to-data paradigm ($\mathrm{USD}$),
+- $V$ is the archive volume ($\mathrm{TB}$, where $1\;\mathrm{TB} = 10^{12}\;\mathrm{bytes}$),
+- $M$ is the retention period ($\mathrm{months}$),
+- $N$ is the dimensionless number of independent external user groups analyzing the full volume,
+- $c_{\text{store}}$ is the unit object-storage price ($\mathrm{USD\,TB^{-1}\,month^{-1}}$, typically $\mathrm{USD}\;21\text{–}23$),
+- $c_{\text{egress}}$ is the unit public-internet egress tariff ($\mathrm{USD\,TB^{-1}}$, typically $\mathrm{USD}\;80\text{–}90$),
+- $c_{\text{compute}}$ is the unit in-region cloud compute cost to scan and reduce one terabyte co-located with storage ($\mathrm{USD\,TB^{-1}}$, typically $\mathrm{USD}\;1\text{–}3$), and
+- $f_{\text{out}}$ is the dimensionless fraction of input data volume exported as compact derived products (typically $f_{\text{out}} \le 10^{-3}$).
+
+Setting $N\,V\,c_{\text{egress}} = V\,M\,c_{\text{store}}$ reveals the startling **breakeven download count** $N^* = M\,c_{\text{store}} / c_{\text{egress}}$: for $M = 12\;\mathrm{months}$, $c_{\text{store}} = \mathrm{USD}\;23\;\mathrm{TB^{-1}\,month^{-1}}$, and $c_{\text{egress}} = \mathrm{USD}\;90\;\mathrm{TB^{-1}}$, merely $N^* \approx 3.07$ full external downloads cost as much in internet egress as storing the dataset for an entire year! When $N = 10$ research groups analyze a $100\;\mathrm{TB}$ archive over one year, total download-first cost reaches $\mathrm{USD}\;117{,}600$ (with $\mathrm{USD}\;90{,}000$ burned solely on duplicate network transfers), whereas co-located cloud analytics costs $\mathrm{USD}\;29{,}190$—a **$4.03\times$ cost reduction**—and under a cloud-sponsored open data program where storage is underwritten by the provider, the end users pay only $\mathrm{USD}\;1{,}590$ in aggregate compute.
+
+::: {.callout-note collapse="true"}
+#### Mathematical Deep Dive: Egress Economics and HTTP Range-Read Amplification
+
+Let an archival NetCDF-4 file of size $S_{\text{file}}$ (in megabytes, $\mathrm{MB}$) be internally tiled into compressed chunks of average size $s_c$ (in kilobytes, $\mathrm{KB}$), giving $K = \lceil 1024\,S_{\text{file}} / s_c \rceil$ total chunks. Suppose a user requests a spatial or variable subset covering fraction $\phi \in (0, 1]$ of the file, requiring $K_{\text{sub}} = \lceil \phi K \rceil$ chunks over a network path with single-request round-trip latency $\tau_{\text{RTT}}$ ($\mathrm{ms}$).
+
+Under an unindexed archival container (`netcdf4_classic`), the HDF5 client must first execute $R_{\text{meta}}$ serial metadata round-trips (typically $R_{\text{meta}} \approx 4$ rounds across $6$ requests to read the superblock, root group, variable header, and chunk B-tree) before issuing concurrent chunk fetches with concurrency $P$. Total wall-clock latency $T_{\text{wall}}$ ($\mathrm{ms}$) is therefore:
+
+$$T_{\text{wall}} = \left(R_{\text{meta}} + \left\lceil \frac{K_{\text{sub}}}{P} \right\rceil\right)\tau_{\text{RTT}} + \frac{8\,\phi\,S_{\text{file}}}{B_{\text{net}}},$$
+
+where $B_{\text{net}}$ is effective sustained network throughput ($\mathrm{Mbps}$). For a representative GOES-19 `ABI-L2-MCMIPF` full-disk file ($S_{\text{file}} = 266\;\mathrm{MB}$, $s_c = 256\;\mathrm{KB}$, $\phi = 0.05$ requiring $54$ chunks, $\tau_{\text{RTT}} = 25\;\mathrm{ms}$), `netcdf4_classic` ($R_{\text{meta}} = 4$, $P = 4$) incurs $\approx 450\;\mathrm{ms}$ of latency solely in HTTP round-trips before payload transfer, whereas a pre-indexed `Kerchunk` reference table ($R_{\text{meta}} = 1$, $P = 16$) drops round-trip latency to $125\;\mathrm{ms}$ ($3.6\times$ faster), and a sharded `Zarr v3` layout coalescing $8$ chunks per range drops round-trip latency to $75\;\mathrm{ms}$ ($6.0\times$ faster). The companion function `estimate_http_range_amplification()` in `code/ch11_cloud_platforms_examples.py` reproduces these exact latency trade-offs offline.
+:::
+
+**NASA GCMD Keywords:** [DATA MANAGEMENT/DATA HANDLING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/02d92216-70c6-437c-8c15-2b76f2132921) · [DATA INTEROPERABILITY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/0f3573bc-3cb7-4cec-a5bb-1bb6b7ab9057) · [COG](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/23a0f833-fc2b-4922-8998-371a4a18bd17) · [Zarr](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/ed9804d8-e1ad-4209-8fea-30fba3d47ed7) · [STAC](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/rucontenttype/118a19f2-ea68-400d-b139-4c32632e2602)
+
+### Governance, Public-Private Partnerships, and Open Data Policy {#sec-ch11-governance-policy}
+
+Moving petabytes of taxpayer-funded weather imagery onto commercial hyperscaler infrastructure raised immediate legal, sovereignty, and fairness questions: could a private cloud vendor charge for public weather data, monopolize real-time feeds, or lock out foreign meteorological services? The institutional answer emerged through three landmark policy innovations between 2015 and 2026 (building on the international governance history developed in @sec-origins-politics):
+
+1. **From NOAA Big Data Project (BDP) to NOAA Open Data Dissemination (NODD)**: In April 2015, NOAA signed Cooperative Research and Development Agreements (**CRADAs**) with five private-sector collaborators—including Amazon Web Services (**AWS**), Google, Microsoft, IBM, and the Open Commons Consortium—launching the **NOAA Big Data Project** to test whether commercial clouds could host and distribute NOAA's massive radar and satellite streams at zero direct storage or egress cost to NOAA or the public [@ch11_ansari2018bdp]. Proven first on Next-Generation Weather Radar (**NEXRAD**) Level II archives and rapidly expanded to `GOES-16` upon its 2016 launch, the pilot transitioned into the permanent, operational **NOAA Open Data Dissemination (NODD)** program [@ch11_noaa_nodd]. Under NODD's non-exclusive multi-cloud architecture, NOAA pushes identical real-time operational data copies simultaneously into **AWS, Google Cloud, and Microsoft Azure**; the Cloud Service Providers (**CSPs**) underwrite public storage and egress, recouping their investment indirectly when researchers, insurers, aviation routers, and artificial intelligence (**AI**) weather companies rent cloud virtual machines (**VMs**), graphics processing units (**GPUs**), and analytics platforms next to the buckets [@ch11_ansari2018bdp; @ch11_noaa_nodd]. Crucially, no CSP receives exclusive rights, and NOAA retains authoritative archival stewardship at the National Centers for Environmental Information (**NCEI**).
+2. **European Union Copernicus, DIAS, WEkEO, and Destination Earth**: Following the U.S. Landsat free-and-open precedent [@ch02_woodcock2008; @ch02_harris2015], the European Union's **Copernicus** program legally mandated full, free, and open access to Sentinel and Copernicus-contributing observations. Rather than relying solely on U.S. hyperscalers, Europe funded sovereign cloud portals—originally five Data and Information Access Services (**DIAS**) platforms launched in 2018, converging around the Copernicus Data Space Ecosystem (**CDSE**) and **WEkEO** (jointly operated by the European Organisation for the Exploitation of Meteorological Satellites [**EUMETSAT**], the European Centre for Medium-Range Weather Forecasts [**ECMWF**], Mercator Ocean International, and the European Environment Agency [**EEA**]) alongside the **Destination Earth (DestinE)** Data Lake [@ch11_eumetsat_wekeo; @ch11_bauer2021destine].
+3. **WMO Unified Data Policy (Resolution 1, 2021)**: Adopted by the Extraordinary World Meteorological Congress in October 2021, Resolution 1 replaced the legacy 1995 Resolution 40 framework with a single Earth-system mandate committing World Meteorological Organization (**WMO**) Member States to the free and unrestricted international exchange of core meteorological, hydrological, and climate data—explicitly embracing geostationary satellite radiances and products [@ch02_wmo_udp].
+
+Despite WMO's unified principle, practical access across the seven GEO fleets in 2026 still falls into **three distinct access tiers**:
+
+- **Tier 1 — Anonymous, Unauthenticated Public Object Access**: Zero login, zero API key, zero egress fee, and unrestricted commercial redistribution (exemplified by NOAA NODD on AWS/GCS/Azure for GOES-16/17/18/19 and NOAA's mirror of JMA Himawari-8/9).
+- **Tier 2 — Registered Free-and-Open Portal/API Access**: Free to global users for research and operational forecasting, but requiring user account registration, OAuth2 tokens, or API keys to enforce fair-use rate limits and usage attribution (exemplified by EUMETSAT Data Store / WEkEO, JAXA P-Tree, Korea Meteorological Administration [**KMA**] API Hub, Indian Space Research Organisation [**ISRO**] MOSDAC, and China Meteorological Administration [**CMA**] FENGYUN Satellite Data Center). Under EUMETSAT's Data Policy, real-time Meteosat data remain free for WMO National Meteorological and Hydrological Services (**NMHSs**), research, and education, while high-frequency commercial redistribution of certain real-time streams can still require licensing agreements depending on latency and country eligibility.
+- **Tier 3 — Institutional or Restricted Exchange**: Access routed primarily through WMO Global Telecommunication System (**GTS**) channels, direct satellite broadcast, or institutional agreements with limited unauthenticated cloud APIs (currently typifying Russia's Roshydromet **SRC Planeta** distribution of `Elektro-L` and `Arktika-M` data).
+
+**NASA GCMD Keywords:** [DATA DELIVERY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/9916f643-05b4-4f0e-91e0-59922c6e09fc) · [DATA ACCESS/RETRIEVAL](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/86cbb2d3-6783-4d9b-9dc1-b0aea78f98ea) · [UN/WMO](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/9b0e49df-3b50-4cfa-8ea1-0206dfd05f9b) · [DOC/NOAA/NESDIS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/71a5b7b8-b944-4d42-8338-80811fdf335e) · [EUMETSAT](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/049cb720-9272-409a-b918-73742cf810d6)
+
+---
+
+## Amazon Web Services (AWS) Public Data Program and NOAA NODD {#sec-ch11-aws-nodd}
+
+### Registry of Open Data, Bucket Layouts, and Key Naming Conventions {#sec-ch11-aws-buckets}
+
+The **Registry of Open Data on AWS (RODA)** serves as the operational backbone of unauthenticated geostationary weather data access worldwide. Every core NOAA GEO bucket resides in the AWS `us-east-1` (Northern Virginia) region, permitting zero-fee anonymous HTTPS downloads globally and ultra-high-bandwidth, zero-egress in-region compute from Elastic Compute Cloud (**EC2**), AWS Lambda, and Elastic Kubernetes Service (**EKS**) workloads deployed in `us-east-1`.
+
+Live bucket inspection conducted on **December 30, 2026** confirms the active operational buckets and exact naming nuances across the AWS NODD GEO portfolio [@ch11_aws_goes; @ch11_aws_himawari; @ch11_aws_gmgsi; @noaa_goes_current]:
+
+- **GOES-R Series (`noaa-goes16`, `noaa-goes17`, `noaa-goes18`, `noaa-goes19`)**:
+  - `s3://noaa-goes19` — **Operational GOES-East** ($75.2^\circ\;\mathrm{W}$) since **April 7, 2025**; hosts **103 top-level product prefixes** spanning Advanced Baseline Imager (**ABI**) Level 1b radiances (`ABI-L1b-RadF/`, `RadC/`, `RadM/`), Level 2+ derived products (`ABI-L2-MCMIPF/`, `CMIPF/`, `FDCF/`, `ACHAF/`, `LSTF/`, `AODF/`, plus daily/hourly ABI flood products), Geostationary Lightning Mapper (`GLM-L2-LCFA/`), Solar Ultraviolet Imager (`SUVI-L1b-Fe093/` through `He303/`, in both NetCDF-4 and FITS formats), Extreme Ultraviolet and X-Ray Irradiance Sensors (`EXIS-L1b-SFEU/`, `SFXR/`), Magnetometer (`MAG-L1b-GEOF/`), and Space Environment In-Situ Suite (`SEIS-L1b-EHIS/`, `MPSH/`, `MPSL/`, `SGPS/`). Notably, direct inspection of all 103 top-level prefixes on December 30, 2026 confirms that GOES-19's **Compact Coronagraph-1 (`CCOR-1`)** space-weather payload is *not* hosted inside `s3://noaa-goes19`; users seeking `CCOR-1` must pull from NOAA Space Weather Prediction Center (**SWPC**) / NCEI space-weather feeds rather than assuming full instrument parity inside the `noaa-goes19` bucket.
+  - `s3://noaa-goes18` — **Operational GOES-West** ($137.0^\circ\;\mathrm{W}$, operational since January 4, 2023), mirroring the same ABI/GLM/space-weather hierarchy.
+  - `s3://noaa-goes16` and `s3://noaa-goes17` — Retained in full historical archives following transition to **on-orbit storage** (April 2025 and January 2023, respectively), preserving continuous multi-year records back to 2017 and 2018.
+- **Himawari-8 and Himawari-9 (`noaa-himawari8`, `noaa-himawari9`)**: Hosted through a NOAA–JMA redistribution partnership, `s3://noaa-himawari9` (operational primary at $140.7^\circ\;\mathrm{E}$ since December 13, 2022) and `s3://noaa-himawari8` (archive back to July 2015 and on-orbit backup) expose **six top-level prefixes**: raw Himawari Standard Data (**HSD**) files under `AHI-L1b-FLDK/`, `AHI-L1b-Japan/`, and `AHI-L1b-Target/`, plus NOAA-processed Level 2 products (`AHI-L2-FLDK-Clouds/`, `AHI-L2-FLDK-ISatSS/`, and `AHI-L2-FLDK-Winds/`) [@ch11_aws_himawari; @bessho2016himawari].
+- **Global Blended GEO Archives (`noaa-gmgsi-pds`, `noaa-cdr-gridsat-b1-pds`)**: The NOAA Global Mosaic of Geostationary Satellite Imagery (**GMGSI**) lives at `s3://noaa-gmgsi-pds` (note the mandatory `-pds` suffix; `s3://noaa-gmgsi` returns HTTP 404) with five channel prefixes (`GMGSI_LW/`, `GMGSI_SSR/`, `GMGSI_SW/`, `GMGSI_VIS/`, `GMGSI_WV/`) blending GOES, Meteosat, and Himawari into hourly global composites [@ch11_aws_gmgsi]. The multi-decadal Climate Data Record (**CDR**) `GridSat-B1` [@ch09_knapp2011gridsat] resides at `s3://noaa-cdr-gridsat-b1-pds/data/YYYY/` with live coverage extending continuously from `1980/` through `2026/`.
+
+Every GOES-R object key obeys a strict, self-describing deterministic path and filename grammar inherited from the GOES-R Product Definition and Users' Guide (**PUG**) [@ch10_goesr_pug_vol3]:
+
+```text
+s3://noaa-goes19/ABI-L1b-RadF/2026/001/00/OR_ABI-L1b-RadF-M6C01_G19_s20260010000226_e20260010009534_c20260010009582.nc
+                 |<--Prod--->|<Yr>|<J>|<H>||E|  |<---Product-->|<M><C>|<S>| <----Start----> <-----End-----> <---Created--->
+```
+
+Dissecting each token guarantees bug-free programmatic queries:
+
+- **Partition prefix (`<Product>/<YYYY>/<JJJ>/<HH>/`)**: Organized by product short name, 4-digit UTC year, 3-digit zero-padded **day-of-year (DOY)** `001`–`366` (frequently miscalled "Julian day"), and 2-digit UTC hour `00`–`23`.
+- **System Environment (`OR`)**: `OR` denotes operational real-time data (`OT` = operational test; `IR` = integration real-time).
+- **Scan Mode & Channel (`M6C01` or `M6`)**: `M6` denotes **ABI Mode 6** (the operational 10-minute Full Disk, 5-minute Continental United States [**CONUS**], 1-minute dual-Mesoscale flex cadence adopted in April 2019; legacy 2017–2019 files use `M3`). Single-band `L1b` files append `C01`–`C16`; multi-band Cloud and Moisture Imagery (`ABI-L2-MCMIPF`, $\approx 266\;\mathrm{MB}$ per full disk) omit `Cxx`, and `GLM-L2-LCFA` ($\approx 0.6\;\mathrm{MB}$ per 20-second file) omits both mode and channel.
+- **Spacecraft (`G19`)**: `G16`, `G17`, `G18`, or `G19`.
+- **Timestamps (`s...`, `e...`, `c...`)**: 14-digit UTC strings `YYYYJJJHHMMSSd` where the final digit `d` encodes **tenths of a second** for scan start (`s`), scan end (`e`), and ground-system file creation (`c`). In the live GOES-19 sample above, the full-disk scan took $570.8\;\mathrm{s}$ ($9\;\mathrm{min}\;30.8\;\mathrm{s}$) and ground processing completed in just $4.8\;\mathrm{s}$ (`c - e`), illustrating near-real-time cloud latency.
+
+By contrast, `s3://noaa-himawari9` partitions keys by calendar date and 10-minute scan slot (`AHI-L1b-FLDK/YYYY/MM/DD/HHMM/`) containing 160 separate `bzip2`-compressed HSD segment files per full disk (16 bands $\times$ 10 latitudinal strips `S0110`–`S1010`, e.g., `HS_H09_20260101_0000_B01_FLDK_R10_S0110.DAT.bz2`) [@ch09_jma_hsd].
+
+**NASA GCMD Keywords:** [GOES-19](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/4b0e1c87-a60a-400e-807b-4603754925f9) · [GOES-18](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/1d7d9f4c-18f5-49f2-bb53-1fb93efbbbc3) · [Himawari-9](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/e43cfa6a-fb75-4eeb-8674-25917275ea7e) · [netCDF-4](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/30ea4e9a-4741-42c9-ad8f-f10930b35294) · [GET DATA VIA DIRECT ACCESS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/rucontenttype/172cd72d-30d3-4795-8660-dc38820faba0)
+
+### Anonymous Access Patterns: AWS CLI, boto3/s3fs, and SQS/SNS Event Notifications {#sec-ch11-aws-access}
+
+A pervasive anti-pattern in meteorological scripts is requiring AWS credentials to read public NODD buckets—which unnecessarily exposes access keys and breaks reproducibility for students without AWS accounts. Every public NODD S3 bucket supports **unsigned anonymous requests** across three standard interfaces:
+
+1. **AWS Command Line Interface (CLI)** via `--no-sign-request`:
+   ```bash
+   # List GOES-19 multi-band full-disk imagery for 2026-01-01 00 UTC (zero credentials)
+   aws s3 ls --no-sign-request s3://noaa-goes19/ABI-L2-MCMIPF/2026/001/00/
+
+   # List Himawari-9 Band 1-16 HSD segments for 2026-01-01 00:00 UTC
+   aws s3 ls --no-sign-request s3://noaa-himawari9/AHI-L1b-FLDK/2026/01/01/0000/
+   ```
+2. **Python `boto3` (`botocore.UNSIGNED`), `s3fs`, `xarray`, and `goes2go`**: Passing `Config(signature_version=UNSIGNED)` in `boto3` or `anon=True` in `s3fs.S3FileSystem` opens remote S3 objects directly in memory without signing headers [@ch11_hoyer2017xarray]. For domain-friendly queries by timestamp, domain, and channel, Brian Blaylock's open-source **`goes2go`** package wraps anonymous `s3fs` lookups across `GOES-16` through `GOES-19` and returns CF-decoded `xarray.Dataset` objects directly [@ch11_goes2go].
+3. **Event-Driven Pipelines via Amazon SNS and SQS**: Polling `s3:ListObjectsV2` every ten seconds wastes requests and adds jitter. Instead, NOAA publishes real-time **Amazon Simple Notification Service (SNS)** notifications the instant a new NetCDF-4 or HSD object lands in S3. Verified live topic Amazon Resource Names (**ARNs**) in `us-east-1` (account `123901341784`) include:
+   - `arn:aws:sns:us-east-1:123901341784:NewGOES19Object` (GOES-East primary)
+   - `arn:aws:sns:us-east-1:123901341784:NewGOES18Object` (GOES-West primary)
+   - `arn:aws:sns:us-east-1:123901341784:NewHimawari9Object` (Himawari-9 primary)
+   - `arn:aws:sns:us-east-1:123901341784:NewGMGSIObject` (Global GEO mosaic)
+
+   Downstream operational users subscribe an **Amazon Simple Queue Service (SQS)** queue or **AWS Lambda** function (the two protocols permitted by NOAA's topic policy) with an SNS message filter matching, for instance, `"ABI-L2-FDCF"` or `"GLM-L2-LCFA"`. Within seconds of the satellite scan completing at Wallops, Virginia, a serverless container triggers in `us-east-1`, reads the exact S3 key from the JSON event payload, executes wildfire or severe-storm detection, and pushes alerts—with zero polling loops and zero idle server costs.
+
+The companion offline module `code/ch11_cloud_platforms_examples.py` provides deterministic filename parsing and cross-cloud prefix construction usable inside unit-tested operational pipelines:
+
+```python
+from datetime import datetime, timezone
+from code.ch11_cloud_platforms_examples import (
+    build_nodd_goes_prefix,
+    parse_goes_abi_filename,
+)
+
+# 1. Build deterministic AWS / GCS / Azure NODD prefixes for GOES-19
+nodd = build_nodd_goes_prefix(
+    satellite=19,
+    product="ABI-L2-MCMIPF",
+    dt_utc=datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc),
+    gcp_project="<YOUR_GCP_PROJECT>",
+)
+# -> aws_s3_uri: s3://noaa-goes19/ABI-L2-MCMIPF/2026/001/00/
+# -> gcs_uri:    gs://gcp-public-data-goes-19/ABI-L2-MCMIPF/2026/001/00/
+# -> sns_arn:    arn:aws:sns:us-east-1:123901341784:NewGOES19Object
+
+# 2. Parse a live GOES-19 ABI key into UTC timestamps & processing latency
+meta = parse_goes_abi_filename(
+    "OR_ABI-L1b-RadF-M6C01_G19_s20260010000226_e20260010009534_c20260010009582.nc"
+)
+# -> spacecraft="G19", scan_mode=6, channel=1, scan_duration_s=570.8, processing_latency_s=4.8
+```
+
+```python
+# Live anonymous boto3 / s3fs snippet (requires network + boto3/s3fs/xarray; zero AWS keys)
+import boto3
+from botocore import UNSIGNED
+from botocore.config import Config
+import s3fs
+import xarray as xr
+
+s3 = boto3.client("s3", region_name="us-east-1", config=Config(signature_version=UNSIGNED))
+resp = s3.list_objects_v2(Bucket="noaa-goes19", Prefix="ABI-L2-MCMIPF/2026/001/00/", MaxKeys=1)
+key = resp["Contents"][0]["Key"]
+
+fs = s3fs.S3FileSystem(anon=True)
+with fs.open(f"noaa-goes19/{key}", "rb") as fh:
+    ds = xr.open_dataset(fh, engine="h5netcdf")
+```
+
+**NASA GCMD Keywords:** [DATA NETWORKING/DATA TRANSFER TOOLS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/80e34388-3d24-4ff9-8d23-784fad52c432) · [DATA DELIVERY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/9916f643-05b4-4f0e-91e0-59922c6e09fc) · [USE SERVICE API](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/rucontenttype/d117cf5c-8d23-4662-be62-7b883cecb219) · [ABI](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/instruments/12a671f6-d18d-405a-9ff5-432ef2b94135) · [GLM](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/instruments/ec7681c4-fbcd-4c58-8f0b-5a9b59b0b56d)
+
+---
+
+## Google Earth Engine (GEE) and Google Cloud Public Datasets {#sec-ch11-gee-gcp}
+
+### Earth Engine Architecture, Catalog Collections, and Processing Model {#sec-ch11-gee-architecture}
+
+Whereas AWS NODD hands the user raw object buckets and lets them assemble their own compute stack, **Google Earth Engine (GEE)**—architected by Noel Gorelick, Matt Hancher, Rebecca Moore, and colleagues—embodies a radically different philosophy: a **managed, server-side planetary geospatial computer** [@ch11_gorelick2017gee; @ch11_amani2020gee]. Think of the difference between renting a commercial kitchen stocked with raw ingredients (AWS S3 + EC2/Dask) versus ordering a custom multi-course meal from an automated factory that assembles only the exact bites currently visible on your plate (GEE).
+
+Internally, Earth Engine decouples client code from cluster execution through three architectural mechanisms [@ch11_gorelick2017gee]:
+
+1. **Pre-Ingested Multi-Resolution Tile Pyramids**: Every satellite scene ingested into the Earth Engine Data Catalog is cut into regular $256 \times 256\;\mathrm{pixel}$ tiles and pre-aggregated into power-of-two overview pyramids stored in Google's distributed filesystem. Panning and zooming an entire GOES-19 full disk at continental scale reads coarse pyramid levels automatically, computing pixels only at the map viewport's exact screen resolution rather than decoding $5{,}424 \times 5{,}424$ native arrays.
+2. **Functional Directed Acyclic Graph (DAG) and Lazy Evaluation**: JavaScript Code Editor or Python API calls (`ee.ImageCollection`, `.filterDate()`, `.map()`, `.reduce()`) do **not** download pixels or execute loops on the user's laptop. Instead, the client library serializes a lightweight JSON expression graph describing the requested computation and sends it to Google's frontend servers, which optimize, fuse, and lazily evaluate only the tiles demanded by a `Map.addLayer()`, `.getInfo()`, or asynchronous `Export.*` batch task.
+3. **Strict Client–Server Separation**: Mixing native JavaScript/Python control flow (`if`, `for`) with `ee.*` server proxy objects fails or triggers massive round-trip stalls; all per-pixel math must execute server-side via functional operators (`.map()`, `.where()`, `.updateMask()`).
+
+As of **December 30, 2026**, live inspection of Earth Engine's public STAC metadata (`earthengine-stac.storage.googleapis.com`) verifies **21 operational and historical geostationary collections** under the `NOAA/` namespace [@ch11_gee_goes19_mcmipf; @ch11_gee_goes19_fdcf]:
+
+- **GOES-19 (Operational GOES-East, since April 7, 2025)**: `NOAA/GOES/19/MCMIPF` (Full Disk, 10 min), `NOAA/GOES/19/MCMIPC` (CONUS, 5 min), `NOAA/GOES/19/MCMIPM` (Mesoscale, 1 min), `NOAA/GOES/19/FDCF` (Fire/Hot Spot Characterization Full Disk), and `NOAA/GOES/19/FDCC` (CONUS Fire).
+- **GOES-18 (Operational GOES-West)**: Matching five-collection suite (`NOAA/GOES/18/MCMIPF`, `MCMIPC`, `MCMIPM`, `FDCF`, `FDCC`), live through December 30, 2026.
+- **GOES-16 and GOES-17 (Archival / Storage)**: Complete five-collection suites preserved for historical analysis (`GOES-16` spanning July 2017 – April 7, 2025; `GOES-17` spanning December 2018 – January 10, 2023).
+- **Global Historical GEO IR**: `NOAA/CDR/GRIDSAT-B1/V2` ($0.07^\circ$, 3-hourly global geostationary brightness temperatures from 1980 onward [@ch09_knapp2011gridsat]).
+
+Live programmatic auditing on December 30, 2026 also uncovered **three critical catalog caveats** that practitioners must handle in production pipelines (logged in `BUGS.md` as `SW-010`, `SW-011`, and `SW-014`):
+
+1. **Erroneous `GOES-18` Temporal Start Metadata**: Both `NOAA/GOES/18/MCMIPF` and `NOAA/GOES/18/MCMIPC` report a STAC temporal start of `2018-12-04T16:30:38Z`—inheriting `GOES-17`'s exact start timestamp more than three years before `GOES-18` launched on March 1, 2022 (`NOAA/GOES/18/FDCF` accurately starts `2022-10-13T16:10:21Z`). Scripts querying `GOES-18` across 2019–2021 based on catalog extent metadata will silently receive empty collections unless they explicitly switch to `GOES-17` prior to January 2023.
+2. **`GridSat-B1` Ingestion Lag**: `NOAA/CDR/GRIDSAT-B1/V2` in Earth Engine terminates at `2024-09-30T21:00:00Z`, trailing NOAA's live AWS NODD bucket (`s3://noaa-cdr-gridsat-b1-pds/data/2026/`) by more than two years.
+3. **Single-Fleet Coverage**: Earth Engine hosts **zero native collections** for Meteosat (MSG/MTG), Himawari-8/9, FengYun-4, INSAT-3D/3DR/3DS, GK-2A, or Elektro-L. Researchers studying non-Americas basins in Earth Engine must either ingest custom GeoTIFF/Zarr assets via Google Cloud Storage (**GCS**) or use `GridSat-B1` for historical 3-hourly infrared climatologies.
+
+Alongside Earth Engine, **Google Cloud Public Datasets** mirrors raw NOAA NODD GOES-16 through GOES-19 archives in GCS buckets (`gs://gcp-public-data-goes-16` through `gs://gcp-public-data-goes-19`) with matching `ABI-L1b-*`, `ABI-L2-*`, and `GLM-L2-*` prefixes [@ch11_gcp_goes_marketplace]. Users initialize Earth Engine Python workflows or GCS/BigQuery jobs against their own Cloud Project (`ee.Initialize(project='<YOUR_GCP_PROJECT>')`), connecting GOES imagery seamlessly to BigQuery geospatial tables, Vertex AI, and Google DeepMind's **WeatherNext** AI medium-range and ensemble forecasting datasets published directly inside Earth Engine and Google Cloud.
+
+**NASA GCMD Keywords:** [GOOGLE](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/6ff3874c-607c-48dc-a4a3-78b49cddeca6) · [DATA PROCESSING SERVICES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/431eca76-9d34-4f86-b1d3-a0b40221e905) · [WEB SERVICES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/1d550f3a-1c8c-4ef5-beff-74cfe7794f12) · [DATA ANALYSIS AND VISUALIZATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/41adc080-c182-4753-9666-435f8b1c913f) · [GOES-19](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/4b0e1c87-a60a-400e-807b-4603754925f9)
+
+### Worked Earth Engine Script: Synthetic Green True Color and Fire Detection {#sec-ch11-gee-worked-script}
+
+A classic rite of passage in geostationary remote sensing is producing natural **true-color** daytime imagery and overlaying **active wildfire hotspots** from GOES-R ABI. As established in Chapter 6, NOAA's ABI omitted a dedicated $0.51\;\mathrm{\mu m}$ green channel (unlike Japan's AHI, South Korea's AMI, and Europe's FCI) in favor of the $1.37\;\mathrm{\mu m}$ cirrus band [@schmit2017abi; @ch11_miller2016truecolor]. Simply plotting ABI Red ($0.64\;\mathrm{\mu m}$), Near-Infrared ($0.86\;\mathrm{\mu m}$), and Blue ($0.47\;\mathrm{\mu m}$) turns forests neon green because chlorophyll strongly reflects near-infrared (**NIR**) radiation.
+
+To restore photorealistic vegetation and ocean color, Bah, Gunshor, and Schmit (2018) derived an operational linear **synthetic green** reflectance band $\rho_{G,\text{syn}}$ validated against Himawari-8's true $0.51\;\mathrm{\mu m}$ channel [@ch11_bah2018truecolor]:
+
+$$\rho_{G,\text{syn}} = 0.45\,\rho_{0.64} + 0.10\,\rho_{0.86} + 0.45\,\rho_{0.47}, \qquad I_{\text{disp}} = \left[\operatorname{clip}(\rho,\,0,\,1)\right]^{1/\gamma},$$
+
+where:
+
+- $\rho_{0.47}$, $\rho_{0.64}$, and $\rho_{0.86}$ are the dimensionless calibrated top-of-atmosphere reflectance factors from ABI Bands 1 (`CMI_C01`), 2 (`CMI_C02`), and 3 (`CMI_C03`), respectively,
+- $\rho_{G,\text{syn}}$ is the dimensionless synthetic green reflectance factor,
+- $\gamma = 2.2$ is the dimensionless display gamma exponent brightening dark oceans and forested terrain relative to optically bright clouds, and
+- $I_{\text{disp}}$ is the dimensionless gamma-corrected display intensity in $[0, 1]$.
+
+Simultaneously, detecting active wildfires exploits the extreme nonlinearity of Planck's blackbody radiation law between the $3.89\;\mathrm{\mu m}$ shortwave infrared (**SWIR**) window (`CMI_C07`) and the $10.35\;\mathrm{\mu m}$ clean longwave infrared (**LWIR**) window (`CMI_C13`) [@ch11_schmidt2020fires]. Even when a flaming wildfire front at $800\text{–}1{,}000\;\mathrm{K}$ occupies less than $0.1\%$ of a $2\;\mathrm{km} \times 2\;\mathrm{km}$ ABI pixel, Wien's displacement law places its emission peak squarely near $3\text{–}4\;\mathrm{\mu m}$, raising $T_b(3.9\;\mathrm{\mu m})$ by tens of kelvin while barely perturbing $T_b(10.3\;\mathrm{\mu m})$. Computing the brightness temperature difference:
+
+$$\Delta T_{\text{fire}} = T_b(3.89\;\mathrm{\mu m}) - T_b(10.35\;\mathrm{\mu m}),$$
+
+where both brightness temperatures and $\Delta T_{\text{fire}}$ are expressed in kelvin ($\mathrm{K}$), cleanly isolates sub-pixel combustion hotspots wherever $\Delta T_{\text{fire}} \ge 10\;\mathrm{K}$ and $T_b(3.89\;\mathrm{\mu m}) \ge 315\;\mathrm{K}$.
+
+Two Earth Engine implementation details—verified directly against the `NOAA/GOES/19/MCMIPF` STAC schema—must be honored in code:
+
+1. **Dynamic Per-Image Scaling**: `NOAA/GOES/19/MCMIPF` stores `CMI_C01`–`CMI_C16` as raw packed integers and exposes per-scene scale and offset metadata as image properties (`CMI_C01_scale`, `CMI_C01_offset`, etc.), rather than pre-scaled floats. Unpacking requires `raw.multiply(scale).add(offset)`.
+2. **Data Quality Flag (`DQF`) Masking**: Every `CMI_Cxx` band is paired with an integer `DQF_Cxx` band where `0` = good pixel, `1` = conditionally usable, `2` = out of range, `3` = no value (space pixels off Earth's limb), and `4` = focal plane temperature threshold exceeded. Masking `DQF_Cxx == 0` strips invalid limb pixels and thermal anomalies cleanly.
+
+The complete, copy-paste-ready Code Editor script resides at `code/gee/goes_abi_truecolor_fire.js`. Its core unpacking, synthetic green, Day Cloud Phase Distinction RGB, and dual fire-detection pipeline (combining raw $\Delta T_{\text{fire}}$ with NOAA's operational `NOAA/GOES/19/FDCF` Fire Radiative Power product) is excerpted below:
+
+```javascript
+// Core excerpt from code/gee/goes_abi_truecolor_fire.js (zero API keys)
+var rawImg = ee.ImageCollection('NOAA/GOES/19/MCMIPF')
+  .filterDate('2026-08-15T17:00:00Z', '2026-08-15T18:00:00Z').first();
+var fdcImg = ee.ImageCollection('NOAA/GOES/19/FDCF')
+  .filterDate('2026-08-15T17:00:00Z', '2026-08-15T18:00:00Z').first();
+
+function unpackAbiBand(image, bandName, maxDqf) {
+  var scale  = ee.Number(image.get(bandName + '_scale'));
+  var offset = ee.Number(image.get(bandName + '_offset'));
+  var good   = image.select(bandName.replace('CMI_', 'DQF_')).lte(maxDqf);
+  return image.select(bandName).multiply(scale).add(offset).updateMask(good).rename(bandName);
+}
+
+var blue   = unpackAbiBand(rawImg, 'CMI_C01', 0);  // 0.47 um reflectance
+var red    = unpackAbiBand(rawImg, 'CMI_C02', 0);  // 0.64 um reflectance
+var veggie = unpackAbiBand(rawImg, 'CMI_C03', 0);  // 0.86 um NIR reflectance
+var swir39 = unpackAbiBand(rawImg, 'CMI_C07', 0);  // 3.89 um brightness temp (K)
+var lwir10 = unpackAbiBand(rawImg, 'CMI_C13', 0);  // 10.35 um brightness temp (K)
+
+// Bah et al. (2018) synthetic green + gamma=2.2 display stretch
+var rC = red.clamp(0, 1), bC = blue.clamp(0, 1), nC = veggie.clamp(0, 1);
+var gSyn = rC.multiply(0.45).add(nC.multiply(0.10)).add(bC.multiply(0.45)).clamp(0, 1);
+var trueColor = ee.Image.cat([rC, gSyn, bC]).pow(1.0 / 2.2).rename(['R', 'G', 'B']);
+
+// Active fire hotspot overlay: 3.9 um - 10.3 um BTD >= 10 K & Tb(3.9) >= 315 K
+var btdFire = swir39.subtract(lwir10);
+var btdHotspots = btdFire.updateMask(btdFire.gte(10.0).and(swir39.gte(315.0)));
+```
+
+Identical numerical implementations of `synthetic_green_reflectance()` and `fire_hotspot_btd_detector()` are verified offline in `code/ch11_cloud_platforms_examples.py`, ensuring reproducible parity between Earth Engine JavaScript and local Python/xarray workflows.
+
+**NASA GCMD Keywords:** [THERMAL ANOMALIES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/76613ea6-02c6-4b4f-9ad7-fee52077c0ad) · [WILDFIRES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/868b87a1-d8c2-49b3-8bbd-9cbbed115271) · [CLOUD PROPERTIES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/c9e429cb-eff0-4dd3-9eca-527e0081f65c) · [DATA VISUALIZATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/f4c2557c-e958-4ea4-b7fb-249469f2c0db) · [ABI](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/instruments/12a671f6-d18d-405a-9ff5-432ef2b94135)
+
+---
+
+## Microsoft Planetary Computer (MPC) and Azure Open Datasets {#sec-ch11-mpc-azure}
+
+### STAC API, SAS Token Signing, Dask/xarray Workflows, and GOES-MCMI Collections {#sec-ch11-mpc-stac}
+
+Microsoft's **Planetary Computer (MPC)**—built atop Microsoft Azure Blob Storage and open-source cloud-native geospatial tooling—bridges the gap between AWS's raw bucket philosophy and Google Earth Engine's proprietary engine. Rather than inventing a closed scripting API, MPC exposes standard **STAC API v1** search endpoints paired with **open-source Python libraries** (`pystac-client`, `xarray`, `Dask`, `odc-stac`, `stackstac`, and `TiTiler` dynamic tiling) [@ch09_stac; @ch11_hoyer2017xarray].
+
+Live querying of the MPC STAC API (`https://planetarycomputer.microsoft.com/api/stac/v1/`) on **December 30, 2026** confirms two active geostationary collections backed by Azure Blob storage (`goeseuwest.blob.core.windows.net`, West Europe region) [@ch11_mpc_goes_cmi; @ch11_mpc_goes_glm]:
+
+- **`goes-cmi` (*GOES-R Cloud & Moisture Imagery*)**: Spans `2017-02-28` to real time (December 30, 2026) across **all four GOES-R platforms (`GOES-16`, `GOES-17`, `GOES-18`, and `GOES-19`)**, indexed across `FULL DISK`, `CONUS`, and `MESOSCALE` domains (`goes:image-type`).
+- **`goes-glm` (*GOES-R Lightning Detection*)**: Spans `2018-02-13` to real time across `GOES-16`, `GOES-17`, `GOES-18`, and `GOES-19`.
+
+Unlike AWS S3's fully unsigned bucket reads, Azure Blob containers backing MPC require **short-lived Shared Access Signature (SAS) query tokens** appended to asset URLs before download. Crucially, the STAC `/search` catalog itself is completely anonymous, and MPC's public token endpoint issues free read-only SAS tokens automatically via `planetary_computer.sign_inplace`—requiring no Azure subscription or stored secrets for interactive exploration:
+
+```python
+# Live Microsoft Planetary Computer STAC + SAS signing workflow (zero stored secrets)
+import planetary_computer as pc
+import pystac_client
+import fsspec
+import xarray as xr
+
+catalog = pystac_client.Client.open(
+    "https://planetarycomputer.microsoft.com/api/stac/v1",
+    modifier=pc.sign_inplace,  # Appends short-lived anonymous read-only SAS tokens
+)
+search = catalog.search(
+    collections=["goes-cmi"],
+    datetime="2026-08-15T17:00:00Z/2026-08-15T17:15:00Z",
+    query={"platform": {"eq": "GOES-19"}, "goes:image-type": {"eq": "FULL DISK"}},
+    limit=1,
+)
+item = next(search.items())
+asset_href = item.assets["MCMIP-nc"].href  # Signed Azure Blob HTTPS URL
+with fsspec.open(asset_href, mode="rb") as fh:
+    ds = xr.open_dataset(fh, engine="h5netcdf")
+```
+
+Live inspection of MPC's `goes-cmi` items on December 30, 2026 revealed **three critical engineering realities** that every user must account for:
+
+1. **NetCDF-4 Assets Only (No Native COGs)**: Although MPC's broader catalog (Landsat, Sentinel-2) serves Cloud-Optimized GeoTIFFs consumable directly by `stackstac`, `odc-stac`, and `TiTiler`, **all 17 assets** in each `goes-cmi` item (`MCMIP-nc` plus `CMIP_C01-nc` through `CMIP_C16-nc`) carry media type `application/netcdf` (raw NetCDF-4 files). Attempting to pass `goes-cmi` directly to COG-expecting rasterizers fails unless opened via `h5netcdf`/`netCDF4` or bridged with `Kerchunk`/GDAL NetCDF drivers.
+2. **Inverted `proj:bbox` Y-Coordinates in `stactools-goes 0.1.8`**: While `goes-cmi` items correctly encode GOES-R's **`Sweep X`** geostationary projection in `proj:wkt2` (avoiding the silent `sweep='y'` error analyzed in Chapter 10), their `proj:bbox` arrays emit `[xmin, ymax, xmax, ymin]` with $y_{\min} > y_{\max}$ (for example, `[-5433892.69, 5433892.69, 5433893.21, -5433893.21]` on Full Disk items and `[-1481970.77, 4167353.99, -481966.13, 3167349.35]` on Mesoscale items). Strict STAC/RFC 7946 validators and bounding-box intersection routines fail unless callers normalize the Y bounds (implemented in `normalize_stac_bbox()` in `code/ch11_cloud_platforms_examples.py`).
+3. **GOES-Only Fleet Coverage and Hub Deprecation Context**: Like Google Earth Engine, MPC hosts **zero collections** for Himawari, Meteosat/MTG, FengYun-4, INSAT, GK-2A, or Elektro-L. Furthermore, following Microsoft's transition from its free hosted Planetary Computer Hub toward bring-your-own Azure compute (e.g., Azure Machine Learning, Azure Batch, or Kubernetes/Dask Gateway clusters deployed in `westeurope` alongside `goeseuwest.blob.core.windows.net`), users scaling `Dask` + `xarray` jobs should co-locate clusters in West Europe to avoid cross-region transfer delays.
+
+**NASA GCMD Keywords:** [STAC](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/rucontenttype/118a19f2-ea68-400d-b139-4c32632e2602) · [MS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/27d6e0ad-375e-45cb-b279-6762035778b2) · [DATA DISCOVERY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/90c21a67-6703-4b59-96ee-c2c602652c80) · [METADATA HANDLING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/a1fedfa9-569f-4313-8ce1-db95513c5469) · [netCDF-4](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/30ea4e9a-4741-42c9-ad8f-f10930b35294)
+
+### Comparing AWS, Google, and Microsoft Cloud Models {#sec-ch11-cloud-comparison}
+
+Choosing among AWS, Google, and Microsoft for geostationary meteorology is less about which vendor holds fresher GOES-19 bytes—all three ingest NOAA NODD within minutes—and more about matching **architectural abstraction, vendor lock-in tolerance, cost predictability, and scientific reproducibility** to the mission [@ch11_gomes2020platforms; @ch09_abernathey2021cloud]:
+
+- **AWS Open Data (Raw Object Store + Event Streams)** maximizes **low-level control and event-driven automation**. Because S3 exposes raw NetCDF-4, FITS, and Himawari HSD files alongside SNS/SQS queues with zero API abstraction, operational nowcasting teams can trigger sub-minute serverless pipelines, run arbitrary C++/Fortran/PyTorch models on GPU instances, and access **both GOES and Himawari-8/9** in the same `us-east-1` region. The trade-off is engineering overhead: teams must manage their own spatial indexing (or deploy a custom STAC/Kerchunk catalog) and provision compute clusters.
+- **Google Earth Engine (Managed Planetary Compute)** maximizes **interactive speed and zero-DevOps accessibility**. A researcher can composite ten thousand GOES-19 daytime scenes over the Amazon basin in twenty lines of JavaScript without provisioning a single virtual machine, configuring Conda environments, or paying storage bills. The trade-offs are **API lock-in** (GEE functional graphs cannot run offline outside Google's servers), rigid per-request memory/timeout quotas, restriction to curated catalog products (no raw L1b radiance or GLM lightning collections in GEE), and commercial licensing fees for non-research enterprise deployments.
+- **Microsoft Planetary Computer (Open STAC + Bring-Your-Own-Cluster)** maximizes **standards-based portability**. Every query uses the vendor-neutral STAC specification, and every numerical kernel runs inside standard open-source Python (`xarray`, `Dask`, `Satpy`, `PyTorch`) reproducible on a laptop, university High-Performance Computing (**HPC**) cluster, or rival cloud. The trade-off is managing one's own distributed Dask cluster and accommodating Azure-specific SAS token signing and NetCDF-only GOES assets.
+
+Behind these architectures sits a remarkably small, interconnected community of cloud-geospatial architects whose open standards reshaped operational meteorology: **Jed Sundwall** (who pioneered the AWS Open Data program and NOAA Big Data Partnership before founding Radiant Earth's **Source Cooperative**) [@ch11_ansari2018bdp]; **Noel Gorelick**, **Matt Hancher**, and **Rebecca Moore** (architects of Google Earth Engine) [@ch11_gorelick2017gee]; **Chris Holmes** (champion of Cloud-Optimized GeoTIFFs and the STAC specification); **Dan Morris**, **Matt Hanson**, and **Rob Emanuele** (key architects of Microsoft Planetary Computer, `stactools`, and cloud-native STAC ecosystems); and **Ryan Abernathey**, **Stephan Hoyer**, and **Joe Hamman** (architects of **Pangeo**, `xarray`, Pangeo Forge, and Icechunk) [@ch09_abernathey2021cloud; @ch11_hoyer2017xarray; @ch11_stern2022pangeoforge]. Their collective shift away from proprietary portals toward interoperable object storage, STAC, Zarr, and Kerchunk ensures that scientific reproducibility no longer hinges on any single cloud vendor's survival.
+
+**NASA GCMD Keywords:** [DATA APPLICATION SERVICES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/12a00b9e-52b3-44d0-bbfc-d8bb74173323) · [DATA INTEROPERABILITY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/0f3573bc-3cb7-4cec-a5bb-1bb6b7ab9057) · [GOOGLE](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/6ff3874c-607c-48dc-a4a3-78b49cddeca6) · [MS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/27d6e0ad-375e-45cb-b279-6762035778b2) · [ARCHIVING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/c75db4f8-716c-47a8-a2f4-34e5a48296b0)
+
+---
+
+## Regional Agency Cloud Portals and International Access {#sec-ch11-regional-portals}
+
+Because U.S. commercial hyperscalers natively mirror only GOES (across all three clouds) and Himawari-8/9 (on AWS), any global atmospheric scientist or operational forecaster monitoring Europe, Africa, the Indian Ocean, or East Asia must master the **regional agency cloud portals** operated by Europe, Japan, China, India, South Korea, and Russia.
+
+### EUMETSAT Data Store, WEkEO, and Destination Earth (DestinE) {#sec-ch11-eumetsat-wekeo-destine}
+
+Europe operates the most comprehensive non-U.S. meteorological cloud ecosystem, structured in three tightly integrated tiers anchored by EUMETSAT in Darmstadt, Germany [@holmlund2021mtg; @ch11_eumetsat_datastore]:
+
+1. **EUMETSAT Data Store and `eumdac`**: Replacing EUMETSAT's legacy tape-order Earth Observation Portal, the **EUMETSAT Data Store** (`https://data.eumetsat.int/`) provides unified online discovery, near-real-time rolling archives, and historical access across Meteosat First, Second, and Third Generations—including **Meteosat-12 (`MTG-I1`)** Flexible Combined Imager (**FCI**) and Lightning Imager (**LI**) operational streams, **Meteosat-13 (`MTG-S1`)** Infrared Sounder (**IRS**) Level 1 operational hyperspectral radiances (declared operational October 13, 2026), and commissioning feeds following **`MTG-I2`**'s August 27, 2026 launch [@eumetsat_mtg_overview; @ch11_eumetsat_datastore]. Programmatic access runs through the official open-source **EUMETSAT Data Access Client (`eumdac`)** Python library and CLI, authenticating via OAuth2 consumer keys and supporting **Data Tailor** server-side subsetting (reprojecting native FCI NetCDF-4 or MSG `.nat` files to GeoTIFF/COG before download so users pull only their exact region and channels) [@ch11_eumetsat_eumdac]. For guaranteed multicast delivery to European NMHSs without satellite dishes, **EUMETCast Terrestrial** distributes identical feeds over dedicated high-speed research networks (such as GÉANT) and commercial internet links—complementing **EUMETCast Europe** Ku-band multicast on Hot Bird 13G ($13^\circ\;\mathrm{E}$; Chapter 8) [@ch02_eumetsat_eumetcast].
+2. **WEkEO (Copernicus DIAS)**: Jointly operated by EUMETSAT, ECMWF, Mercator Ocean International, and the EEA, **WEkEO** eliminates duplicate data copies by implementing a **federated Harmonized Data Access (HDA) API** directly atop each partner agency's authoritative object store [@ch11_eumetsat_wekeo]. Users run co-located JupyterHub notebooks and cloud VMs combining MTG FCI/IRS/Sentinel-4 UVN geostationary observations with Copernicus Sentinel-1/2/3/5P polar imagery and ECMWF ERA5 reanalyses inside a single European cloud environment.
+3. **Destination Earth (DestinE)**: Spearheaded by the European Commission and implemented jointly by ESA, ECMWF, and EUMETSAT, **Destination Earth** builds high-resolution interactive **Digital Twins** of the Earth system powered by EuroHPC exascale supercomputers (such as LUMI and Leonardo) [@ch11_bauer2021destine; @ch11_destine_portal]. EUMETSAT operates the **DestinE Data Lake (DEDL)**, federating MTG geostationary observations with the **Weather-Induced Extremes Digital Twin (Extremes DT)**—running kilometer-scale global coupled simulations and on-demand regional extreme-event forecasts—through unified, harmonized cloud APIs and edge-bridging services.
+
+**NASA GCMD Keywords:** [EUMETSAT](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/049cb720-9272-409a-b918-73742cf810d6) · [METEOSAT-12](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/d6a7fcfc-6f6e-4d4e-84d5-32228ed0ce51) · [FCI](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/instruments/032ece32-eda5-4b52-99ae-6a8005223df5) · [PORTAL](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/rucontenttype/49be0345-a6af-4608-98d8-9b2343e60077) · [USE SERVICE API](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/rucontenttype/d117cf5c-8d23-4662-be62-7b883cecb219)
+
+### Asia-Pacific and Eurasian Portals: Himawari Cloud/NICT, CMA, ISRO MOSDAC, KMA, and SRC Planeta {#sec-ch11-asia-eurasia-portals}
+
+Across Asia and Eurasia, five national meteorological and space agencies operate distinct dissemination clouds tailored to domestic sovereignty, academic research, and WMO Region II/V exchange:
+
+- **Japan (JMA HimawariCloud, NICT Science Cloud, JAXA P-Tree, and AWS Mirror)**: The Japan Meteorological Agency (**JMA**) pioneered cloud-based GEO dissemination in 2015 via **HimawariCloud**, delivering 10-minute Full Disk and 2.5-minute Japan/Target HSD streams over authenticated HTTPS to WMO NMHSs across Asia-Pacific [@bessho2016himawari; @ch09_jma_cloud]. For global researchers and educators, Japan provides three complementary open channels: (1) the National Institute of Information and Communications Technology (**NICT**) Science Cloud (`https://himawari8.nict.go.jp/`), hosting a famous real-time browser viewer and long-term HSD research archive [@ch11_nict_himawari]; (2) the **JAXA Himawari Monitor (P-Tree)** system (`https://www.eorc.jaxa.jp/ptree/`), offering free registered FTP/SFTP downloads of gridded NetCDF-4 L1 radiances and L2 aerosol/cloud/SST products alongside HSD [@ch11_jaxa_ptree]; and (3) NOAA's anonymous AWS S3 mirror (`s3://noaa-himawari8` and `s3://noaa-himawari9`) [@ch11_aws_himawari].
+- **China (CMA / NSMC FENGYUN Satellite Data Center)**: The National Satellite Meteorological Center (**NSMC**) of the China Meteorological Administration (**CMA**) operates the **FENGYUN Satellite Data Center** (`https://satellite.nsmc.org.cn/`), providing free global registration and batch ordering for `FY-2G/2H`, `FY-4A`, **`FY-4B`** (carrying AGRI, GIIRS, and the rapid-scan Geostationary High-Speed Imager [**GHI**], without a lightning mapper), and **`FY-4C`** (launched December 26, 2025 UTC, carrying upgraded AGRI, GIIRS, and the restored Lightning Mapping Imager [**LMI**], without GHI) [@yang2017fy4; @ch09_nsmc_portal; @wmo_oscar_fy4c]. Bulk automated pipelines typically pair NSMC web/FTP orders with China's **CMACast** satellite broadcast for low-latency operational feeds.
+- **India (ISRO MOSDAC)**: The Meteorological and Oceanographic Satellite Data Archival Centre (**MOSDAC**, `https://www.mosdac.gov.in/`), operated by the Space Applications Centre (**SAC**) of the Indian Space Research Organisation (**ISRO**), serves HDF5 and GeoTIFF imagery and sounder products from **`INSAT-3DR`** ($74^\circ\;\mathrm{E}$), **`INSAT-3DS`** ($82^\circ\;\mathrm{E}$, operational since 2024), and historical `INSAT-3D`/`Kalpana-1` archives via registered HTTPS, SFTP, and REST API tokens (`mdapi`) [@ch09_mosdac; @wmo_oscar_insat3ds].
+- **South Korea (KMA NMSC API Hub)**: The National Meteorological Satellite Center (**NMSC**) of the Korea Meteorological Administration (**KMA**) distributes `GEO-KOMPSAT-2A` (**GK-2A**) 16-channel Advanced Meteorological Imager (**AMI**) NetCDF-4 imagery, derived L2 products, and Korean Space Environment Monitor (**KSEM**) data via the **KMA API Hub** (`https://apihub.kma.go.kr/`), requiring free user registration and an API key [@kim2021gk2a; @ch08_kma_nmsc; @ch11_kma_apihub]. Sibling ocean-color and air-quality payloads aboard `GEO-KOMPSAT-2B` (GOCI-II and GEMS) are distributed separately through the Korea Institute of Ocean Science and Technology (**KIOST**) and National Institute of Environmental Research (**NIER**).
+- **Russia (Roshydromet SRC Planeta)**: The Scientific Research Center for Space Hydrometeorology (**SRC Planeta**) operates ground reception, processing, and archiving for **`Elektro-L` Nos. 2–5** (with `Elektro-L No. 5` launched February 12, 2026) and the companion **`Arktika-M`** highly elliptical orbit (**HEO**) Arctic meteorological constellation. Unlike the preceding fleets, SRC Planeta offers minimal unauthenticated public cloud APIs; international users access `Elektro-L` observations primarily via direct HRIT/LRIT broadcast, institutional FTP agreements, or WMO GTS exchanges (with historical endpoints such as `planet.iitp.ru` frequently unreachable from outside Russia).
+
+@tbl-cloud-platforms-matrix synthesizes all ten major hyperscaler and regional cloud portals across the seven operational GEO meteorological fleets as of December 30, 2026.
+
+| Platform / Portal | Operator | Covered GEO Fleets (2026 Status) | Access & Authentication | API / Delivery Protocol | Native Formats | Key 2026 Strengths & Limitations |
+|:---|:---|:---|:---|:---|:---|:---|
+| **AWS Open Data (NOAA NODD)** [@ch11_aws_goes; @ch11_aws_himawari] | AWS / NOAA | GOES-16/17/18/19; Himawari-8/9; GMGSI; GridSat-B1 (`1980–2026`) | Anonymous (`--no-sign-request`, `botocore.UNSIGNED`) | S3 REST (`us-east-1`) + SNS/SQS event topics | NetCDF-4, HSD (`.DAT.bz2`), FITS | Lowest latency, zero auth, event-driven; omits GOES-19 `CCOR-1` and non-GOES/Himawari fleets. |
+| **Google Earth Engine (GEE)** [@ch11_gorelick2017gee; @ch11_gee_goes19_mcmipf] | Google | GOES-16/17/18/19 (`MCMIPF/C/M`, `FDCF/C`); `GridSat-B1` (to Sep 2024) | Free non-commercial / paid commercial GCP project | JS/Python functional DAG API + STAC JSON | Managed tiled `ImageCollection` | Instant planetary compute & visualization; no L1b/GLM, stale `GridSat-B1`, wrong `GOES-18` start date (`2018`), GOES-only. |
+| **Google Cloud Public Datasets** [@ch11_gcp_goes_marketplace] | Google Cloud / NOAA | GOES-16/17/18/19 (`gcp-public-data-goes-*`) | Public GCS buckets (anonymous HTTP or `<YOUR_GCP_PROJECT>`) | GCS JSON/XML API + BigQuery / WeatherNext ecosystem | NetCDF-4, FITS | Raw NODD parity next to Vertex AI/BigQuery; GOES-only. |
+| **Microsoft Planetary Computer** [@ch11_mpc_goes_cmi; @ch11_mpc_goes_glm] | Microsoft Azure | GOES-16/17/18/19 (`goes-cmi`, `goes-glm`) | Anonymous STAC search + free short-lived SAS signing | STAC API v1 + Azure Blob (`westeurope`) | NetCDF-4 (all 17 `goes-cmi` assets `.nc`, no COG) | Open STAC + `xarray`/`Dask` portability; inverted `proj:bbox` Y-axis (`stactools-goes 0.1.8`), GOES-only. |
+| **EUMETSAT Data Store / WEkEO / DestinE** [@ch11_eumetsat_datastore; @ch11_eumetsat_wekeo] | EUMETSAT / Copernicus / EU | Meteosat MFG, MSG, MTG-I1 (`Meteosat-12`), MTG-S1 (`Meteosat-13`, IRS op. Oct 2026), MTG-I2 | Free registration + OAuth2 (some commercial NRT licensing) | REST, `eumdac` CLI, Data Tailor, WEkEO HDA, DestinE Data Lake | NetCDF-4 (MTG), MSG `.nat`, HRIT, tailored GeoTIFF | Authoritative European cloud + digital twin fusion; requires registration and token lifecycle management. |
+| **JMA HimawariCloud / JAXA P-Tree / NICT** [@ch09_jma_cloud; @ch11_jaxa_ptree] | JMA / JAXA / NICT | Himawari-8 (standby) & Himawari-9 (primary) | NMHS HTTP auth (HimawariCloud); free registration (P-Tree) | HTTPS / FTP / SFTP (plus AWS anonymous mirror) | HSD (`.DAT.bz2`), gridded NetCDF-4 (P-Tree) | Full 2.5-min Japan/Target rapid scans + gridded L2 NetCDF; HSD splits each full disk into 160 `bzip2` files. |
+| **CMA FENGYUN Data Center** [@ch09_nsmc_portal; @wmo_oscar_fy4c] | CMA / NSMC | FY-2G/2H; FY-4A/4B (AGRI/GIIRS/GHI); FY-4C (AGRI/GIIRS/LMI, Dec 2025) | Free registration (approval for bulk/NRT) | Web order portal + FTP/HTTP pull (+ CMACast) | HDF5, NetCDF-4 | Only public cloud archive for GIIRS hyperspectral GEO sounder & FY-4C LMI; asynchronous order staging. |
+| **ISRO MOSDAC** [@ch09_mosdac; @wmo_oscar_insat3ds] | ISRO / SAC | INSAT-3DR, INSAT-3DS (operational), historical INSAT-3D & Kalpana-1 | Free registration + `mdapi` / SFTP credentials | HTTPS portal, SFTP, REST API | HDF5, GeoTIFF | Authoritative Indian Ocean monsoon & cyclone archive; non-CF HDF5 headers require `Satpy` normalization. |
+| **KMA NMSC API Hub** [@ch08_kma_nmsc; @ch11_kma_apihub] | KMA / NMSC | COMS-1 (archive), GK-2A (AMI/KSEM); GK-2B via KIOST/NIER | Free registration + API key | HTTPS REST API + web archive | NetCDF-4, HRIT | Clean REST API for 16-ch AMI & 2-min Korean Peninsula scans; non-standard NetCDF header units require `Satpy`. |
+| **Roshydromet SRC Planeta** | Roshydromet / Roscosmos | Elektro-L Nos. 2–5 (No. 5 Feb 2026); Arktika-M (HEO) | Institutional / WMO GTS (restricted web access) | Direct HRIT/LRIT broadcast + institutional FTP/GTS | HRIT, NetCDF, HDF5 | Sole operational Russian GEO & Arctic HEO meteorology source; limited public unauthenticated cloud APIs. |
+
+: Master comparison of hyperscaler and regional cloud platforms across all seven operational geostationary weather satellite fleets as of December 30, 2026. {#tbl-cloud-platforms-matrix}
+
+**NASA GCMD Keywords:** [JP/JMA](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/1909be17-f35e-495d-8baa-6de49611ee8a) · [IN/ISRO/MOSDAC](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/70726ec3-c6bd-4f58-b32f-ff78c3cc219b) · [Himawari-9](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/e43cfa6a-fb75-4eeb-8674-25917275ea7e) · [INSAT-3DS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/df92b83c-d6c1-4265-9f12-a69f9899d966) · [FengYun-4](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/68ffbb98-51ec-4ab4-a402-72479b0885e4) · [Elektro-L](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/882c16a9-0bc6-4773-8066-e25ea8de3c9d)
+
+---
+
+## Further Reading, Wikipedia, and Video Resources {#sec-ch11-resources}
+
+- **Further Reading**: @ch11_gorelick2017gee and @ch11_amani2020gee for Google Earth Engine's distributed tile-pyramid architecture and planetary remote-sensing workloads; @ch11_ansari2018bdp for the institutional design, CRADA governance, and egress economics of the NOAA Big Data Partnership (precursor to NODD); @ch09_abernathey2021cloud, @ch11_vance2019cloud, @ch11_hoyer2017xarray, and @ch11_stern2022pangeoforge for Analysis-Ready, Cloud-Optimized (ARCO) formats, Zarr, `xarray`, and Pangeo Forge; @ch11_bah2018truecolor, @ch11_miller2016truecolor, and @ch11_schmidt2020fires for GOES-R ABI synthetic green true-color imagery and active fire characterization physics; and @ch11_bauer2021destine and @ch11_gomes2020platforms for European Destination Earth digital twins and comparative big Earth observation cloud architectures.
+- **Wikipedia (mapped to sections)**:
+  - *First-Principles Cloud & ARCO Primer (@sec-ch11-primer)*: [Cloud computing](https://en.wikipedia.org/wiki/Cloud_computing); [Object storage](https://en.wikipedia.org/wiki/Object_storage); [Cloud Optimized GeoTIFF](https://en.wikipedia.org/wiki/Cloud_Optimized_GeoTIFF); [Zarr (data format)](https://en.wikipedia.org/wiki/Zarr_(data_format)); [Open data](https://en.wikipedia.org/wiki/Open_data)
+  - *AWS Open Data & NOAA NODD (@sec-ch11-aws-nodd)*: [Amazon S3](https://en.wikipedia.org/wiki/Amazon_S3)
+  - *Google Earth Engine & GCP (@sec-ch11-gee-gcp)*: [Google Earth Engine](https://en.wikipedia.org/wiki/Google_Earth_Engine)
+  - *Microsoft Planetary Computer & Azure (@sec-ch11-mpc-azure)*: [Microsoft Azure](https://en.wikipedia.org/wiki/Microsoft_Azure) *(note: dedicated Wikipedia articles for `Microsoft Planetary Computer`, `SpatioTemporal Asset Catalog`, and `NOAA Open Data Dissemination` do not yet exist as of December 30, 2026)*
+  - *Regional European & International Portals (@sec-ch11-regional-portals)*: [Copernicus Programme](https://en.wikipedia.org/wiki/Copernicus_Programme)
+- **YouTube (verified via oEmbed, mapped to sections)**:
+  - *NOAA Big Data Project & AWS Cloud Architecture*: [Earth Observation in the Cloud Demo Day | NOAA Big Data Project](https://www.youtube.com/watch?v=d79vYBBIAIk) — `Amazon Web Services` (2015)
+  - *Google Earth Engine Introduction*: [Google Earth Engine 101: An Introduction for Complete Beginners](https://www.youtube.com/watch?v=oAElakLgCdA) — `Stanford Geospatial Center` (2021)
+  - *Copernicus WEkEO Federated Cloud*: [WEkEO: A walk-through](https://www.youtube.com/watch?v=UOexmq1LdyY) — `EUMETSAT` (2020)
+  - *European Destination Earth Data Lake*: ['Observing our planet through data: Destination Earth' data.europa academy](https://www.youtube.com/watch?v=5ogansrRQ0c) — `Publications Office of the European Union` (2026)
