@@ -1,0 +1,421 @@
+# Historical Orbital Catalog and Live TLE Snapshot (1966–2026) {#sec-appB}
+
+Every geostationary weather satellite launched since Applications Technology Satellite 1 (**ATS-1**) entered orbit in December 1966 leaves a permanent dynamical signature in space surveillance catalogs. Even decades after its radiometers fall silent and its transponders are passivated, a geostationary spacecraft does not burn up in Earth's upper atmosphere: at $35{,}786\;\mathrm{km}$ altitude, aerodynamic drag is negligible, so retired weather satellites remain in orbit for millennia—either safely raised into an **Inter-Agency Space Debris Coordination Committee (IADC)** graveyard shell above the operational belt, drifting slowly in inclined geosynchronous retirement, or stranded in sub-optimal disposal orbits after propellant exhaustion or attitude failure [@ch01_iadc2021; @ch01_klinkrad2006].
+
+This appendix provides a complete, primary-source-verified orbital reference archive for all seven sovereign geostationary meteorological constellations—**GOES** (including ATS and Synchronous Meteorological Satellite [**SMS**] precursors), **Meteosat** (including Meteosat Second Generation [**MSG**] and Meteosat Third Generation [**MTG**]), **Himawari** (including Geostationary Meteorological Satellite [**GMS**] and Multi-functional Transport Satellite [**MTSAT**]), **Fengyun** (**FY-2** and **FY-4**), **INSAT** (including **Kalpana-1**), **Cheollian** (Communication, Ocean and Meteorological Satellite [**COMS**] and Geostationary Korea Multi-Purpose Satellite [**GEO-KOMPSAT**]), and **Elektro-L** (including Geostationary Operational Meteorological Satellite [**GOMS**])—plus Russia's highly elliptical orbit (**HEO**) **Arktika-M** Arctic meteorological companions. Every spacecraft table and orbital parameter in this appendix is generated programmatically from the archived CelesTrak snapshots in `data/satcat_geo_weather.json` (87 payloads) and `data/tle_geo_weather.txt` (47 live element sets), fetched at **2026-12-30T18:18:26Z** via `scripts/fetch_celestrak_geo.py` and analyzed reproducibly offline by `code/appB_orbital_catalog_analysis.py`.
+
+## Catalog Methodology, CelesTrak Provenance, and Exclusion Criteria {#sec-appB-methodology}
+
+### Orbital Identifiers: NORAD CATNR, COSPAR INTDES, and 2026 Alpha-5 Exhaustion
+
+To track tens of thousands of artificial satellites, rocket bodies, and debris fragments without naming collisions, international space surveillance networks assign two orthogonal persistent identifiers to every object that achieves Earth orbit [@ch01_vallado2013; @appB_celestrak_satcat]:
+
+1. **NORAD Satellite Catalog Number (`NORAD_CAT_ID`, or `CATNR`)**: A sequential integer assigned by the United States Space Force (USSF) 18th Space Defense Squadron (formerly North American Aerospace Defense Command [NORAD] and United States Space Command) via Space-Track (`space-track.org`) and redistributed publicly by **CelesTrak** (`celestrak.org`) [@ch01_spacetrack; @appB_celestrak_gp]. For example, `ATS 1` (1966) carries `NORAD_CAT_ID = 2608`, `GOES 19` (2024) carries `60133`, and `ELEKTRO-L 5` (February 2026) carries `67756`.
+2. **COSPAR International Designator (`OBJECT_ID`, or `INTDES`)**: A launch-indexed string maintained under the Committee on Space Research (COSPAR) convention in the form `YYYY-NNNP`, where `YYYY` is the four-digit launch year, `NNN` is the zero-padded sequential orbital launch number of that calendar year, and `P` (one to three letters) identifies the piece from that launch (`A` usually denoting the primary payload, `B`–`Z` secondary payloads, rocket upper stages, or debris). Thus `GOES 19` carries `2024-119A` (primary payload of the 119th orbital launch of 2024), while `METEOSAT-12 (MTG-I1)` carries `2022-170C` because it shared an Ariane 5 dual-launch adapter with commercial communications satellites.
+
+For more than half a century, orbital mean elements fitted to Space Surveillance Network (SSN) tracking observations have been exchanged in the fixed-width 69-column **Two-Line Element (TLE)** format (or **Three-Line Element [3LE]** format when prefixed with a 24-character satellite-name header) designed for 80-column punch cards and the Simplified General Perturbations 4 (**SGP4**) analytical propagator [@appB_hoots1980; @appB_vallado2006]. Legacy TLE records reserve only **five character columns** (columns `3–7` of Lines 1 and 2) for the NORAD catalog number, capping pure decimal representation at `99999`.
+
+A historic milestone in spaceflight cataloging occurred **five months before this book's snapshot**: on **July 11, 2026**, rapid mega-constellation deployment exhausted the 5-digit USSF Satellite Catalog (SATCAT), pushing newly cataloged objects into 6-digit identifiers (`100000+`; reaching `101844` by late December 2026) [@appB_celestrak_gp]. Because legacy fixed-width TLE parsers break on 6-digit integers, CelesTrak stopped serving `FORMAT=tle` for catalog numbers $\ge 100{,}000$—returning HTTP `404` for legacy TLE queries—and transitioned users to modern **Consultative Committee for Space Data Systems (CCSDS)** **Orbit Mean-Elements Message (OMM)** encodings in JavaScript Object Notation (JSON), Extensible Markup Language (XML), and Comma-Separated Values (CSV) under the Orbit Data Messages (**ODM**, `CCSDS 502.0-B-3`) standard [@appB_berry2018; @appB_ccsds_odm2023]. Where legacy TLE software must temporarily ingest 6-digit IDs, the Space-Track **Alpha-5** convention compresses integers `100000`–`339999` into five characters by replacing the leading two digits (`10`–`33`) with uppercase letters `A`–`Z` (omitting `I` and `O` to avoid visual confusion with `1` and `0`).
+
+This transition directly affects our catalog: the European Organisation for the Exploitation of Meteorological Satellites' (**EUMETSAT**) **MTG-I2** (launched August 27, 2026, COSPAR `2026-198A`) is the first operational geostationary weather satellite assigned a 6-digit NORAD catalog number—**`100530`** (Alpha-5 code **`A0530`**) [@wmo_oscar_mtgi2]. Consequently, `MTG-I2` appears in `data/satcat_geo_weather.json` (with `HAS_LIVE_TLE = false`) but is absent from the legacy 3LE snapshot `data/tle_geo_weather.txt`, even though live CCSDS OMM JSON orbital elements are available from CelesTrak (`EPOCH = 2026-12-30T06:26:18Z`, $n = 1.00270666\;\mathrm{rev\,day}^{-1}$, $e = 0.00019831$, $i = 0.8671^\circ$).
+
+**NASA GCMD Keywords:** [CATALOGING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/434d40e2-4e0b-408a-9811-ff878f4f0fb0) · [METADATA HANDLING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/a1fedfa9-569f-4313-8ce1-db95513c5469) · [SATELLITE ORBITS/REVOLUTION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/71278ba7-9a13-43ba-9ec3-62ae2b39de88) · [JSON](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/6a602f95-1d4d-483f-90e6-674dec7bc01b) · [XML](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/9efbc54a-b45c-47af-bac7-20e504483dc4)
+
+### CelesTrak SATCAT Status Codes, Launch Sites, and Naming Quirks
+
+CelesTrak augments the raw USSF SATCAT with community-maintained operational status flags (`OPS_STATUS_CODE`) and standardized five-character launch-site codes (`LAUNCH_SITE`) [@appB_celestrak_status; @appB_celestrak_satcat]. @tbl-appB-codes summarizes the exact status and launch-site codes observed across our 87-spacecraft archive.
+
+| Code | Field | Authoritative Meaning (CelesTrak) | Count in Catalog |
+|:----:|:------|:----------------------------------|-----------------:|
+| `+` | `OPS_STATUS_CODE` | Operational (actively fulfilling primary/secondary mission) | 27 |
+| `B` | `OPS_STATUS_CODE` | Backup / Standby (previously operational, held in reserve) | 3 |
+| `-` | `OPS_STATUS_CODE` | Nonoperational (retired, failed, or disposed) | 53 |
+| `D` | `OPS_STATUS_CODE` | Decayed / Deorbited (re-entered Earth's atmosphere) | 2 |
+| `—` | `OPS_STATUS_CODE` | Blank / Unspecified (`SMS 1` and `SMS 2` only) | 2 |
+| `AFETR` | `LAUNCH_SITE` | Air Force Eastern Test Range (Cape Canaveral / KSC, Florida, USA) | 33 |
+| `FRGUI` | `LAUNCH_SITE` | Guiana Space Centre (Europe's Spaceport, Kourou, French Guiana) | 24 |
+| `XICLF` | `LAUNCH_SITE` | Xichang Satellite Launch Center, Sichuan, China | 11 |
+| `TANSC` | `LAUNCH_SITE` | Tanegashima Space Center, Kagoshima, Japan | 8 |
+| `TYMSC` | `LAUNCH_SITE` | Baikonur Cosmodrome (Tyuratam Missile and Space Center), Kazakhstan | 8 |
+| `SRILR` | `LAUNCH_SITE` | Satish Dhawan Space Centre (Sriharikota), Andhra Pradesh, India | 3 |
+
+: CelesTrak SATCAT operational status codes (`OPS_STATUS_CODE`) and launch-site abbreviations (`LAUNCH_SITE`) occurring across the 87 cataloged meteorological payloads [@appB_celestrak_status; @appB_celestrak_satcat]. {#tbl-appB-codes}
+
+Researchers querying CelesTrak programmatically must account for six documented naming and metadata quirks embedded in the live SATCAT database (verified December 30, 2026 and logged for catalog hygiene):
+
+1. **Renamed U.S. Space Force transfers (`EWS-G1/2/3`)**: After the National Oceanic and Atmospheric Administration (**NOAA**) transferred retired `GOES 13`, `GOES 14`, and `GOES 15` to the U.S. Space Force for Indian Ocean Electro-Optical Infrared Weather System Geostationary (**EWS-G**) coverage, CelesTrak prefixed their catalog names to `EWS-G1 (GOES 13)`, `EWS-G3 (GOES 14)`, and `EWS-G2 (GOES 15)` (note the out-of-order numbering: GOES-15 became EWS-G2 before GOES-14 became EWS-G3). Naive prefix regexes anchored to `^GOES` miss all three spacecraft unless queried by COSPAR `INTDES` (`2006-018A`, `2009-033A`, `2010-008A`).
+2. **Pre-launch prototype designation (`METEOSAT-P2`)**: Europe's `Meteosat-3` (1988, NORAD `19215`, famous for the 1991–1995 Atlantic Data Coverage rescue of NOAA) remains indexed exclusively as `METEOSAT-P2` (its refurbishment prototype code), causing `NAME=METEOSAT-3` queries to return zero matches.
+3. **Inconsistent MTG operational aliases (`MTG-S1` and `MTG-I2`)**: Whereas `METEOSAT-12 (MTG-I1)` (`54743`) includes both its operational and development names, `MTG-S1` (`64723`, operational **Meteosat-13**, launched July 1, 2025) omits `METEOSAT-13`, and `MTG-I2` (`100530`, launched August 27, 2026) retains `OWNER = ESA` prior to formal post-commissioning handover to `EUME` (EUMETSAT) [@wmo_oscar_mtgs1; @wmo_oscar_mtgi2].
+4. **Soviet/Russian precursor naming (`ELEKTRO (GOMS 1)`)**: Russia's 1994 precursor (`23327`) is listed as `ELEKTRO (GOMS 1)` rather than `ELEKTRO-L` or `GOMS-1`, requiring explicit `INTDES = 1994-069A` retrieval.
+5. **Blank operational status on legacy SMS spacecraft**: Both `SMS 1` (`7298`, 1974) and `SMS 2` (`7648`, 1975) carry empty `OPS_STATUS_CODE = ""` strings despite being retired for nearly half a century.
+6. **Stale `+` operational flags on disposed Fengyun satellites**: As demonstrated quantitatively in @sec-appB-tle, CelesTrak still marks `FENGYUN 2G` (`40367`, end of life October 2026) and `FENGYUN 4A` (`41882`, retired March 2024) as `+` (Operational) even though their live TLEs confirm active westward drift in super-synchronous disposal orbits ($+311.3\;\mathrm{km}$ and $+169.4\;\mathrm{km}$ above GEO, respectively) [@ch05_oscar_fy2g].
+
+**NASA GCMD Keywords:** [DATA MANAGEMENT/DATA HANDLING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/02d92216-70c6-437c-8c15-2b76f2132921) · [ORBITAL CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/4809f1e1-1b36-46a7-a7ae-ce55523424e6) · [ARCHIVING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/c75db4f8-716c-47a8-a2f4-34e5a48296b0) · [EUMETSAT](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/049cb720-9272-409a-b918-73742cf810d6)
+
+### Inclusion Scope, Non-Meteorological Exclusions, and Launch Failures Absent from SATCAT
+
+To keep the catalog strictly focused on orbital payloads (`OBJECT_TYPE = "PAY"`) relevant to geosynchronous and high-latitude meteorological imaging, `scripts/fetch_celestrak_geo.py` excludes all rocket upper stages (`R/B`), apogee kick motors (`AKM`), and tracked fragmentation debris (`DEB`), as well as sun-synchronous polar meteorological fleets (`FY-1`, `FY-3`, `NOAA`, `MetOp`, `Meteor-M`), non-weather Earth-observation spacecraft (`KOMPSAT-1/2/3/5/6`), and pure-communications satellites (`INSAT-2C`, `INSAT-2D`, `INSAT-4*`, `GSAT*`). Within India's multipurpose `INSAT-3` block, `INSAT-3A` (Very High Resolution Radiometer [VHRR] plus Charge-Coupled Device [CCD] imager) and dedicated weather satellites `INSAT-3D`, `INSAT-3DR`, and `INSAT-3DS` are accompanied by their sibling `INSAT-3B`, `INSAT-3C`, and `INSAT-3E` spacecraft (which carried communications and data-relay transponders on the same INSAT-3 series bus); all three are clearly annotated in @tbl-appB-insat so researchers can filter strictly to imaging payloads when needed. Similarly, `ATS 2` (`1967-031A`) and `ATS 4` (`1968-068A`) appear in SATCAT with status `D` (`ORBIT_TYPE = "IMP"`, decayed in 1969 and 1968, respectively) because their upper stages failed to circularize into GEO yet still injected them into short-lived low-perigee elliptical orbits that received NORAD catalog numbers.
+
+By contrast, catastrophic **ascent failures that never completed a single Earth revolution**—or pre-launch pad/cleanroom losses—never receive NORAD catalog numbers or COSPAR designators and are therefore **invisible in SATCAT**. Treating SATCAT as a complete mission history without accounting for non-orbit losses systematically underestimates program risk and hides the exact triggers behind international backup agreements (such as EUMETSAT's Meteosat-3 Atlantic Data Coverage rescue and NOAA's GOES-9 Pacific backup; Chapters 2–4). @tbl-appB-failures documents the four major meteorological spacecraft losses absent from SATCAT.
+
+| Spacecraft | Fleet / Agency | Loss Date (UTC) | Launch Vehicle / Site | Failure Mode and Operational Consequence |
+|:-----------|:---------------|:----------------|:----------------------|:-----------------------------------------|
+| **GOES-G** | GOES (NOAA / NASA) | 1986-05-03 | Delta 3914 F178 (`AFETR`) | RS-27 first-stage engine shut down at $T+71\;\mathrm{s}$; range safety destruct at $T+91\;\mathrm{s}$ [@ch03_nasa_goesg_fib]. Left U.S. with one GOES after 1989 GOES-6 breakdown, triggering EUMETSAT Meteosat-3 ADC/X-ADC rescue. |
+| **FY-2 (01)** | Fengyun (CMA / CASC) | 1994-04-02 | Pre-launch cleanroom (`XICLF`) | Hydrazine/solid-motor explosion during pre-launch checkout at Xichang destroyed the first flight model prior to integration; delayed China's GEO weather debut until `FY-2A` (June 1997). |
+| **MTSAT-1** | Himawari (JMA / MLIT) | 1999-11-15 | H-II Flight 8 (`TANSC`) | First-stage LE-7 engine suffered abrupt combustion cutoff at $T+239\;\mathrm{s}$; range safety destruct over Pacific [@ch04_jaxa_h2]. Forced 2003–2005 emergency reliance on NOAA's `GOES 9` at $155^\circ\;\mathrm{E}$. |
+| **EOS-03 (GISAT-1)** | GISAT / GEO-EO (ISRO) | 2021-08-12 | GSLV-F10 (`SRILR`) | Cryogenic Upper Stage (CUS) failed to ignite after vent-and-relief valve soft-seal leak dropped $\mathrm{LH_2}$ tank pressure. Prompted GSLV valve redesign prior to successful `INSAT-3DS` launch (2024). |
+
+: Major geostationary meteorological and GEO Earth-observation spacecraft losses absent from the CelesTrak SATCAT orbital catalog because no orbital revolution was achieved. *(Note: `ATS 2` and `ATS 4` achieved short-lived elliptical orbits before re-entering and therefore appear in @tbl-appB-goes with status `D`.)* {#tbl-appB-failures}
+
+**NASA GCMD Keywords:** [PLATFORM CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/cda9b483-8711-42b8-82f9-e7d22ce9c62c) · [ORBIT TYPE](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/e709d2f9-c110-4e71-b4da-ff1a7c382d99) · [GEOSTATIONARY SATELLITES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/2c8530dc-b6cc-445f-87dc-36e76a1cb29c) · [GLOBAL](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/locations/51e3593f-4b42-4141-972e-96666c479f9c)
+
+---
+
+## Complete Historical Orbital Catalog by Constellation (87 Spacecraft, 1966–2026) {#sec-appB-satcat}
+
+@tbl-appB-summary aggregates the 87 archived SATCAT payloads and 47 live 3LE records across all eight families. Every row in the eight constellation tables that follow (@tbl-appB-goes through @tbl-appB-arktika) is populated verbatim from `data/satcat_geo_weather.json`. Inclinations ($i$) and perigee–apogee altitudes (`Per–Apo`, in kilometers above mean equatorial Earth radius) reflect the latest SATCAT mean-element snapshot archived on December 30, 2026; retired pre-2000 spacecraft whose tracking is no longer refreshed in CelesTrak's active GP groups (`TLE = —`) preserve their final cataloged SATCAT elements.
+
+| Constellation Family | Total | `+` | `B` | `-` | `D` | Blank | Live TLE | Launch Span |
+|:---------------------|------:|----:|----:|----:|----:|------:|---------:|:------------|
+| **GOES** | 27 | 3 | 3 | 17 | 2 | 2 | 9 | 1966–2024 |
+| **Meteosat** | 14 | 6 | 0 | 8 | 0 | 0 | 6 | 1977–2026 |
+| **Himawari** | 9 | 2 | 0 | 7 | 0 | 0 | 4 | 1977–2016 |
+| **Fengyun** | 11 | 5 | 0 | 6 | 0 | 0 | 10 | 1997–2025 |
+| **INSAT** | 15 | 3 | 0 | 12 | 0 | 0 | 8 | 1982–2024 |
+| **Cheollian** | 3 | 2 | 0 | 1 | 0 | 0 | 3 | 2010–2020 |
+| **Elektro-L** | 6 | 4 | 0 | 2 | 0 | 0 | 5 | 1994–2026 |
+| **Arktika-M (HEO)** | 2 | 2 | 0 | 0 | 0 | 0 | 2 | 2021–2023 |
+| **Total** | **87** | **27** | **3** | **53** | **2** | **2** | **47** | **1966–2026** |
+
+: Summary of the 87 historical meteorological satellites archived in `data/satcat_geo_weather.json` and 47 live three-line element (3LE) records archived in `data/tle_geo_weather.txt` as of December 30, 2026 (18:18 UTC). {#tbl-appB-summary}
+
+### GOES, SMS, and ATS Fleet (27 Spacecraft)
+
+Spanning six decades from `ATS 1` (December 7, 1966) to `GOES 19` (June 25, 2024, operational GOES-East since April 7, 2025) [@wmo_oscar_goes19], the U.S. fleet accounts for 27 of the 87 cataloged payloads (all launched from `AFETR`, Cape Canaveral). Nine spacecraft retain live December 2026 3LE tracking (`GOES 11` through `GOES 19`, including the three Space Force `EWS-G` transfers).
+
+| NORAD | COSPAR | Spacecraft | Launch | Site | St | TLE | $i$ (°) | Per–Apo (km) |
+|------:|:-------|:-----------|:-------|:-----|:--:|:---:|--------:|-------------:|
+| `2608` | `1966-110A` | ATS 1 | 1966-12-07 | `AFETR` | `-` | — | 5.46 | 35,750–35,815 |
+| `2743` | `1967-031A` | ATS 2 | 1967-04-06 | `AFETR` | `D` | — | 28.23 | 144–328 |
+| `3029` | `1967-111A` | ATS 3 | 1967-11-05 | `AFETR` | `-` | — | 3.67 | 35,728–35,845 |
+| `3344` | `1968-068A` | ATS 4 | 1968-08-10 | `AFETR` | `D` | — | 29.02 | 171–219 |
+| `4068` | `1969-069A` | ATS 5 | 1969-08-12 | `AFETR` | `-` | — | 0.66 | 35,978–36,035 |
+| `7298` | `1974-033A` | SMS 1 | 1974-05-17 | `AFETR` | — | — | 3.68 | 36,187–36,330 |
+| `7318` | `1974-039A` | ATS 6 | 1974-05-30 | `AFETR` | `-` | — | 1.50 | 35,170–35,461 |
+| `7648` | `1975-011A` | SMS 2 | 1975-02-06 | `AFETR` | — | — | 4.98 | 35,942–36,063 |
+| `8366` | `1975-100A` | GOES 1 (SMS-C) | 1975-10-16 | `AFETR` | `-` | — | 4.11 | 35,747–35,803 |
+| `10061` | `1977-048A` | GOES 2 | 1977-06-16 | `AFETR` | `-` | — | 5.96 | 35,978–36,091 |
+| `10953` | `1978-062A` | GOES 3 | 1978-06-16 | `AFETR` | `-` | — | 6.47 | 36,028–36,062 |
+| `11964` | `1980-074A` | GOES 4 | 1980-09-09 | `AFETR` | `-` | — | 7.56 | 35,951–36,213 |
+| `12472` | `1981-049A` | GOES 5 | 1981-05-22 | `AFETR` | `-` | — | 9.02 | 35,763–35,813 |
+| `14050` | `1983-041A` | GOES 6 | 1983-04-28 | `AFETR` | `-` | — | 9.89 | 35,762–35,795 |
+| `17561` | `1987-022A` | GOES 7 | 1987-02-26 | `AFETR` | `-` | — | 12.75 | 35,871–35,907 |
+| `23051` | `1994-022A` | GOES 8 | 1994-04-13 | `AFETR` | `-` | — | 14.59 | 36,158–36,190 |
+| `23581` | `1995-025A` | GOES 9 | 1995-05-23 | `AFETR` | `-` | — | 14.13 | 36,179–36,229 |
+| `24786` | `1997-019A` | GOES 10 | 1997-04-25 | `AFETR` | `-` | — | 13.36 | 35,974–36,249 |
+| `26352` | `2000-022A` | GOES 11 | 2000-05-03 | `AFETR` | `-` | Y | 12.20 | 36,106–36,164 |
+| `26871` | `2001-031A` | GOES 12 | 2001-07-23 | `AFETR` | `-` | Y | 12.53 | 36,067–36,146 |
+| `29155` | `2006-018A` | EWS-G1 (GOES 13) | 2006-05-24 | `AFETR` | `-` | Y | 5.04 | 35,948–36,470 |
+| `35491` | `2009-033A` | EWS-G3 (GOES 14) | 2009-06-27 | `AFETR` | `B` | Y | 2.19 | 35,769–35,801 |
+| `36411` | `2010-008A` | EWS-G2 (GOES 15) | 2010-03-04 | `AFETR` | `B` | Y | 1.79 | 35,781–35,794 |
+| `41866` | `2016-071A` | GOES 16 | 2016-11-19 | `AFETR` | `+` | Y | 0.81 | 35,775–35,799 |
+| `43226` | `2018-022A` | GOES 17 | 2018-03-01 | `AFETR` | `B` | Y | 1.44 | 35,780–35,792 |
+| `51850` | `2022-021A` | GOES 18 | 2022-03-01 | `AFETR` | `+` | Y | 0.08 | 35,785–35,788 |
+| `60133` | `2024-119A` | GOES 19 | 2024-06-25 | `AFETR` | `+` | Y | 0.04 | 35,782–35,792 |
+
+: Complete CelesTrak SATCAT archive for the 27 U.S. ATS, SMS, and GOES meteorological payloads (1966–2024). Status `D` indicates decayed LEO trajectories (`ATS 2`, `ATS 4`); blank `—` reflects omitted CelesTrak status on `SMS 1/2`. {#tbl-appB-goes}
+
+**NASA GCMD Keywords:** [ATS-1](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/5f78a0f6-bd07-4cbf-9e13-4ad44aeb4ac3) · [SMS-1](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/3cb9e3b6-5d97-4258-a546-7a955c76cb8b) · [GOES-16](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/cbc78fde-7247-4906-b553-92c125fd848d) · [GOES-18](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/1d7d9f4c-18f5-49f2-bb53-1fb93efbbbc3) · [GOES-19](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/4b0e1c87-a60a-400e-807b-4603754925f9)
+
+### Meteosat, MSG, and MTG Fleet (14 Spacecraft)
+
+Europe's 14 meteorological payloads trace three architectural generations: seven Meteosat First Generation spinners (`METEOSAT-1` through `METEOSAT-7`, including prototype `METEOSAT-P2` = Meteosat-3), four Meteosat Second Generation spinners (`METEOSAT-8` through `METEOSAT-11`), and three three-axis Meteosat Third Generation spacecraft (`METEOSAT-12 [MTG-I1]`, `MTG-S1` [Meteosat-13], and `MTG-I2`) [@holmlund2021mtg; @wmo_oscar_mtgs1; @wmo_oscar_mtgi2]. Notice `MTG-S1`'s `AFETR` launch code (Falcon 9 from Florida, July 1, 2025) and `MTG-I2`'s 6-digit NORAD ID `100530` (August 27, 2026 from Kourou, `FRGUI`).
+
+| NORAD | COSPAR | Spacecraft | Launch | Site | St | TLE | $i$ (°) | Per–Apo (km) |
+|------:|:-------|:-----------|:-------|:-----|:--:|:---:|--------:|-------------:|
+| `10489` | `1977-108A` | METEOSAT-1 | 1977-11-23 | `AFETR` | `-` | — | 4.59 | 35,719–35,796 |
+| `12544` | `1981-057A` | METEOSAT-2 | 1981-06-19 | `FRGUI` | `-` | — | 9.95 | 36,097–36,356 |
+| `19215` | `1988-051A` | METEOSAT-P2 | 1988-06-15 | `FRGUI` | `-` | — | 14.21 | 36,720–36,770 |
+| `19876` | `1989-020B` | METEOSAT-4 (MOP-1) | 1989-03-06 | `FRGUI` | `-` | — | 14.78 | 36,605–36,790 |
+| `21140` | `1991-015B` | METEOSAT-5 (MOP-2) | 1991-03-02 | `FRGUI` | `-` | — | 14.59 | 36,250–36,360 |
+| `22912` | `1993-073B` | METEOSAT-6 (MOP-3) | 1993-11-20 | `FRGUI` | `-` | — | 14.53 | 36,111–36,194 |
+| `24932` | `1997-049B` | METEOSAT-7 | 1997-09-02 | `FRGUI` | `-` | — | 13.88 | 36,319–36,372 |
+| `27509` | `2002-040B` | METEOSAT-8 (MSG-1) | 2002-08-28 | `FRGUI` | `-` | Y | 11.64 | 36,414–36,514 |
+| `28912` | `2005-049B` | METEOSAT-9 (MSG-2) | 2005-12-21 | `FRGUI` | `+` | Y | 9.80 | 35,781–35,793 |
+| `38552` | `2012-035B` | METEOSAT-10 (MSG-3) | 2012-07-05 | `FRGUI` | `+` | Y | 5.13 | 35,780–35,793 |
+| `40732` | `2015-034A` | METEOSAT-11 (MSG-4) | 2015-07-15 | `FRGUI` | `+` | Y | 3.34 | 35,781–35,793 |
+| `54743` | `2022-170C` | METEOSAT-12 (MTG-I1) | 2022-12-13 | `FRGUI` | `+` | Y | 0.77 | 35,774–35,797 |
+| `64723` | `2025-143A` | MTG-S1 | 2025-07-01 | `AFETR` | `+` | Y | 0.66 | 35,769–35,805 |
+| `100530` | `2026-198A` | MTG-I2 | 2026-08-27 | `FRGUI` | `+` | — | 0.87 | 35,778–35,796 |
+
+: Complete CelesTrak SATCAT archive for the 14 European Meteosat, MSG, and MTG payloads (1977–2026). `MTG-I2` (`100530`) uses a post-July-2026 6-digit NORAD ID unavailable in legacy 5-digit TLE format. {#tbl-appB-meteosat}
+
+**NASA GCMD Keywords:** [METEOSAT-1](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/a7852052-09a6-4c48-b720-9dfb086df3db) · [METEOSAT-8](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/1ef73a04-e012-4389-9646-cdeb7c04dc92) · [METEOSAT-9](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/07dfead6-2cbc-4703-8533-c4d07e2ec67c) · [METEOSAT-12](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/d6a7fcfc-6f6e-4d4e-84d5-32228ed0ce51) · [EUMETSAT](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/049cb720-9272-409a-b918-73742cf810d6)
+
+### Himawari, GMS, and MTSAT Fleet (9 Spacecraft)
+
+Japan's nine cataloged payloads encompass five spin-stabilized `GMS` units (`HIMAWARI-1` launched on a U.S. Delta 2914 from `AFETR`; `HIMAWARI-2` through `-5` on Japanese N-II/H-I/H-II rockets from `TANSC`), two three-axis dual-use `MTSAT` replacements (`HIMAWARI-6/7`), and the co-located third-generation pair `HIMAWARI-8` and `HIMAWARI-9` operating at $140.7^\circ\;\mathrm{E}$ [@bessho2016himawari].
+
+| NORAD | COSPAR | Spacecraft | Launch | Site | St | TLE | $i$ (°) | Per–Apo (km) |
+|------:|:-------|:-----------|:-------|:-----|:--:|:---:|--------:|-------------:|
+| `10143` | `1977-065A` | HIMAWARI-1 (GMS-1) | 1977-07-14 | `AFETR` | `-` | — | 6.05 | 36,007–36,144 |
+| `12677` | `1981-076A` | HIMAWARI-2 (GMS-2) | 1981-08-10 | `TANSC` | `-` | — | 7.57 | 35,930–36,046 |
+| `15152` | `1984-080A` | HIMAWARI-3 (GMS-3) | 1984-08-02 | `TANSC` | `-` | — | 10.34 | 35,901–35,923 |
+| `20217` | `1989-070A` | HIMAWARI-4 (GMS-4) | 1989-09-05 | `TANSC` | `-` | — | 14.70 | 36,427–36,789 |
+| `23522` | `1995-011B` | HIMAWARI-5 (GMS-5) | 1995-03-18 | `TANSC` | `-` | — | 14.37 | 36,009–36,052 |
+| `28622` | `2005-006A` | HIMAWARI-6 (MTSAT-1R) | 2005-02-26 | `TANSC` | `-` | Y | 9.84 | 36,112–36,231 |
+| `28937` | `2006-004A` | HIMAWARI-7 (MTSAT-2) | 2006-02-18 | `TANSC` | `-` | Y | 6.28 | 36,076–36,173 |
+| `40267` | `2014-060A` | HIMAWARI-8 | 2014-10-07 | `TANSC` | `+` | Y | 0.02 | 35,785–35,790 |
+| `41836` | `2016-064A` | HIMAWARI-9 | 2016-11-02 | `TANSC` | `+` | Y | 0.04 | 35,782–35,792 |
+
+: Complete CelesTrak SATCAT archive for the 9 Japanese GMS, MTSAT, and Himawari payloads (1977–2016). `MTSAT-1` (lost November 15, 1999 on H-II Flight 8) never entered orbit and is listed in @tbl-appB-failures. {#tbl-appB-himawari}
+
+**NASA GCMD Keywords:** [GMS-1](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/2a4d7fd4-36e7-42a4-9239-5e89ec0b142d) · [MTSAT-1R](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/fc4a8eda-b910-4df6-8012-d573e5835707) · [Himawari-8](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/dd2591d9-35a1-4037-9664-bbfcf4c80b71) · [Himawari-9](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/e43cfa6a-fb75-4eeb-8674-25917275ea7e) · [JP/JMA](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/providers/1909be17-f35e-495d-8baa-6de49611ee8a)
+
+### Fengyun Geostationary Fleet: FY-2 and FY-4 (11 Spacecraft)
+
+Launched exclusively from China's Xichang Satellite Launch Center (`XICLF`), the 11 Fengyun geostationary satellites span eight `FY-2` spinners (`FY-2A` through `FY-2H`, 1997–2018) and three three-axis `FY-4` platforms (`FY-4A`, `FY-4B`, and `FY-4C`, the latter launched December 26, 2025 UTC) [@yang2017fy4; @wmo_oscar_fy4c]. Ten of the 11 retain live December 2026 TLEs—the highest live-tracking retention ratio among all historical multi-decade fleets.
+
+| NORAD | COSPAR | Spacecraft | Launch | Site | St | TLE | $i$ (°) | Per–Apo (km) |
+|------:|:-------|:-----------|:-------|:-----|:--:|:---:|--------:|-------------:|
+| `24834` | `1997-029A` | FENGYUN 2A | 1997-06-10 | `XICLF` | `-` | — | 15.75 | 36,555–37,470 |
+| `26382` | `2000-032A` | FENGYUN 2B | 2000-06-25 | `XICLF` | `-` | Y | 13.46 | 35,816–35,857 |
+| `28451` | `2004-042A` | FENGYUN 2C | 2004-10-19 | `XICLF` | `-` | Y | 12.75 | 36,394–36,428 |
+| `29640` | `2006-053A` | FENGYUN 2D | 2006-12-08 | `XICLF` | `-` | Y | 11.37 | 36,345–36,415 |
+| `33463` | `2008-066A` | FENGYUN 2E | 2008-12-23 | `XICLF` | `-` | Y | 9.71 | 36,105–36,118 |
+| `38049` | `2012-002A` | FENGYUN 2F | 2012-01-13 | `XICLF` | `-` | Y | 8.05 | 36,094–36,122 |
+| `40367` | `2014-090A` | FENGYUN 2G | 2014-12-31 | `XICLF` | `+` | Y | 6.10 | 35,860–36,051 |
+| `41882` | `2016-077A` | FENGYUN 4A | 2016-12-10 | `XICLF` | `+` | Y | 2.80 | 35,928–35,983 |
+| `43491` | `2018-050A` | FENGYUN 2H | 2018-06-05 | `XICLF` | `+` | Y | 3.53 | 35,776–35,799 |
+| `48808` | `2021-047A` | FENGYUN 4B | 2021-06-02 | `XICLF` | `+` | Y | 0.65 | 35,747–35,827 |
+| `67246` | `2025-312A` | FENGYUN 4C | 2025-12-26 | `XICLF` | `+` | Y | 0.04 | 35,780–35,793 |
+
+: Complete CelesTrak SATCAT archive for the 11 Chinese FY-2 and FY-4 geostationary weather payloads (1997–2025). Note stale `+` SATCAT status on `FENGYUN 2G` and `FENGYUN 4A` versus live drift orbits in @tbl-appB-live-tle. {#tbl-appB-fengyun}
+
+**NASA GCMD Keywords:** [FY-2D](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/3019aa61-89f6-4226-97b3-6c80ef65da10) · [FengYun-4](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/68ffbb98-51ec-4ab4-a402-72479b0885e4) · [GEOSTATIONARY SATELLITES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/2c8530dc-b6cc-445f-87dc-36e76a1cb29c) · [ORBITAL CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/4809f1e1-1b36-46a7-a7ae-ce55523424e6)
+
+### INSAT and Kalpana Fleet (15 Spacecraft)
+
+India's 15 cataloged payloads trace the evolution from multipurpose communications-plus-VHRR buses (`INSAT-1A` through `INSAT-1D`, `INSAT-2A/2B/2E`, and `INSAT-3A`) to dedicated meteorological spacecraft (`KALPANA-1 [METSAT 1]`, `INSAT-3D`, `INSAT-3DR`, and `INSAT-3DS`), shifting from foreign Delta/Ariane launches (`AFETR`/`FRGUI`) to indigenous Polar Satellite Launch Vehicle (PSLV) and Geosynchronous Satellite Launch Vehicle (GSLV) launches from Sriharikota (`SRILR`) [@wmo_oscar_insat3d; @wmo_oscar_insat3ds]. As noted in @sec-appB-methodology, sibling `INSAT-3B`, `INSAT-3C`, and `INSAT-3E` carried communications and data-relay transponders without primary VHRR imagers.
+
+| NORAD | COSPAR | Spacecraft | Launch | Site | St | TLE | $i$ (°) | Per–Apo (km) |
+|------:|:-------|:-----------|:-------|:-----|:--:|:---:|--------:|-------------:|
+| `13129` | `1982-031A` | INSAT-1A | 1982-04-10 | `AFETR` | `-` | — | 6.70 | 35,744–35,861 |
+| `14318` | `1983-089B` | INSAT-1B | 1983-08-30 | `AFETR` | `-` | — | 10.91 | 35,734–35,850 |
+| `19330` | `1988-063A` | INSAT-1C | 1988-07-21 | `FRGUI` | `-` | — | 11.07 | 35,775–35,796 |
+| `20643` | `1990-051A` | INSAT-1D | 1990-06-12 | `AFETR` | `-` | — | 14.58 | 35,725–35,856 |
+| `22027` | `1992-041A` | INSAT-2A | 1992-07-09 | `FRGUI` | `-` | — | 14.45 | 35,755–35,859 |
+| `22724` | `1993-048B` | INSAT-2B | 1993-07-22 | `FRGUI` | `-` | — | 14.51 | 35,796–35,951 |
+| `25666` | `1999-016A` | INSAT-2E (APR-1) | 1999-04-02 | `FRGUI` | `-` | — | 11.72 | 35,913–36,007 |
+| `26108` | `2000-016B` | INSAT-3B | 2000-03-21 | `FRGUI` | `-` | Y | 11.25 | 35,913–36,003 |
+| `27298` | `2002-002A` | INSAT-3C | 2002-01-23 | `FRGUI` | `-` | Y | 8.92 | 36,002–36,121 |
+| `27525` | `2002-043A` | KALPANA-1 (METSAT 1) | 2002-09-12 | `SRILR` | `-` | Y | 13.38 | 36,314–36,362 |
+| `27714` | `2003-013A` | INSAT-3A | 2003-04-09 | `FRGUI` | `-` | Y | 9.29 | 35,882–35,950 |
+| `27951` | `2003-043E` | INSAT-3E | 2003-09-27 | `FRGUI` | `-` | Y | 10.14 | 35,567–35,708 |
+| `39216` | `2013-038B` | INSAT-3D | 2013-07-25 | `FRGUI` | `+` | Y | 2.43 | 35,778–35,795 |
+| `41752` | `2016-054A` | INSAT-3DR | 2016-09-08 | `SRILR` | `+` | Y | 0.11 | 35,729–35,845 |
+| `58990` | `2024-033A` | INSAT-3DS | 2024-02-17 | `SRILR` | `+` | Y | 0.06 | 35,782–35,792 |
+
+: Complete CelesTrak SATCAT archive for the 15 Indian INSAT and Kalpana payloads (1982–2024). Dedicated meteorological imagers are `INSAT-1A–1D`, `2A/2B/2E`, `3A`, `KALPANA-1`, `3D`, `3DR`, and `3DS`; `3B/3C/3E` are INSAT-3 communications/DRT siblings. {#tbl-appB-insat}
+
+**NASA GCMD Keywords:** [INSAT-3D](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/5999e653-21ea-49ef-977a-13b5fe40fa36) · [INSAT-3DR](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/34efc0c2-4482-49d7-aa21-4c8bdbb8d73d) · [INSAT-3DS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/df92b83c-d6c1-4265-9f12-a69f9899d966) · [K1](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/87daf1d5-4f7c-40e9-8d31-4c816c320029)
+
+### Cheollian (COMS and GEO-KOMPSAT) Fleet (3 Spacecraft)
+
+South Korea's three geostationary environmental spacecraft—retired `COMS 1` (Cheollian-1, 2010, disposed cleanly into an IADC graveyard orbit) and the co-located operational pair `GEO-KOMPSAT-2A` (meteorology/space weather) and `GEO-KOMPSAT-2B` (ocean color/air quality) at $128.2^\circ\;\mathrm{E}$—were all lofted on Ariane 5 vehicles from `FRGUI` and all three retain live 2026 TLE tracking [@kim2021gk2a].
+
+| NORAD | COSPAR | Spacecraft | Launch | Site | St | TLE | $i$ (°) | Per–Apo (km) |
+|------:|:-------|:-----------|:-------|:-----|:--:|:---:|--------:|-------------:|
+| `36744` | `2010-032A` | COMS 1 | 2010-06-26 | `FRGUI` | `-` | Y | 5.30 | 36,063–36,135 |
+| `43823` | `2018-100A` | GEO-KOMPSAT-2A | 2018-12-04 | `FRGUI` | `+` | Y | 0.05 | 35,786–35,789 |
+| `45246` | `2020-013B` | GEO-KOMPSAT-2B | 2020-02-18 | `FRGUI` | `+` | Y | 0.03 | 35,778–35,797 |
+
+: Complete CelesTrak SATCAT archive for the 3 Republic of Korea Cheollian (COMS and GEO-KOMPSAT-2) payloads (2010–2020). {#tbl-appB-cheollian}
+
+**NASA GCMD Keywords:** [COMS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/ec484699-009f-4f39-93aa-d11379b4288a) · [GEO-KOMPSAT-2B](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/20950d05-0365-4984-9d9c-2c7845b4611a) · [GEOSTATIONARY SATELLITES](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/2c8530dc-b6cc-445f-87dc-36e76a1cb29c) · [ORBITAL POSITION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/e72ba365-ea43-42ef-acd1-05ac5c46f29a)
+
+### Elektro-L and GOMS Geostationary Fleet (6 Spacecraft)
+
+Russia's six geostationary payloads—launched exclusively from Baikonur Cosmodrome (`TYMSC`) via direct-to-GEO Proton-K/M and Zenit-3F profiles—span the 1994 precursor `ELEKTRO (GOMS 1)` through `ELEKTRO-L 5`, launched February 12, 2026 to restore the $76.0^\circ\;\mathrm{E}$ Indian Ocean slot [@ch05_oscar_elektro1; @ch05_oscar_elektro5]. Five of the six carry live December 2026 TLEs.
+
+| NORAD | COSPAR | Spacecraft | Launch | Site | St | TLE | $i$ (°) | Per–Apo (km) |
+|------:|:-------|:-----------|:-------|:-----|:--:|:---:|--------:|-------------:|
+| `23327` | `1994-069A` | ELEKTRO (GOMS 1) | 1994-10-31 | `TYMSC` | `-` | — | 14.41 | 35,747–35,832 |
+| `37344` | `2011-001A` | ELEKTRO-L 1 (GOMS 2) | 2011-01-20 | `TYMSC` | `-` | Y | 10.13 | 35,788–35,810 |
+| `41105` | `2015-074A` | ELEKTRO-L 2 | 2015-12-11 | `TYMSC` | `+` | Y | 7.18 | 35,770–35,803 |
+| `44903` | `2019-095A` | ELEKTRO-L 3 | 2019-12-24 | `TYMSC` | `+` | Y | 0.17 | 35,772–35,803 |
+| `55506` | `2023-016A` | ELEKTRO-L 4 | 2023-02-05 | `TYMSC` | `+` | Y | 0.06 | 35,779–35,794 |
+| `67756` | `2026-028A` | ELEKTRO-L 5 | 2026-02-12 | `TYMSC` | `+` | Y | 0.05 | 35,781–35,792 |
+
+: Complete CelesTrak SATCAT archive for the 6 Russian GOMS and Elektro-L geostationary payloads (1994–2026). {#tbl-appB-elektro}
+
+**NASA GCMD Keywords:** [GOMS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/55823c7c-0503-4012-911e-d503ff62f750) · [Elektro-L](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/882c16a9-0bc6-4773-8066-e25ea8de3c9d) · [Elektro-L N1](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/6d0d4c3e-acfb-4bfd-ab0d-4478e18e4b19) · [Elektro-L N3](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/platforms/2c780dff-fce3-4625-8b89-a7cd2d64d6ec)
+
+### Arktika-M Highly Elliptical Orbit (HEO) Arctic Fleet (2 Spacecraft)
+
+Because geostationary geometry degrades severely poleward of $60^\circ\;\mathrm{N}$, Russia pairs its Elektro-L fleet with two **Molniya-orbit** `Arktika-M` spacecraft carrying the identical Multi-Zone Scanning Unit – Geostationary (MSU-GS/A) imager on a Navigator bus [@ch17_asmus2021arktika]. Their critically inclined ($i \approx 63.2^\circ$–$63.3^\circ$), 12-hour ($n \approx 2.006\;\mathrm{rev\,day}^{-1}$) highly elliptical orbits linger for roughly eight hours per apogee pass above the high Arctic ($\sim 38{,}700$–$39{,}700\;\mathrm{km}$ apogee) while plunging rapidly through perigee over the Southern Hemisphere.
+
+| NORAD | COSPAR | Spacecraft | Launch | Site | St | TLE | $i$ (°) | Per–Apo (km) |
+|------:|:-------|:-----------|:-------|:-----|:--:|:---:|--------:|-------------:|
+| `47719` | `2021-016A` | ARKTIKA-M 1 | 2021-02-28 | `TYMSC` | `+` | Y | 63.32 | 661–39,693 |
+| `58584` | `2023-198A` | ARKTIKA-M 2 | 2023-12-16 | `TYMSC` | `+` | Y | 63.21 | 1,659–38,696 |
+
+: Complete CelesTrak SATCAT archive for the 2 Russian Arktika-M Molniya-orbit Arctic meteorological payloads (2021–2023). {#tbl-appB-arktika}
+
+**NASA GCMD Keywords:** [ARCTIC](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/locations/d40d9651-aa19-4b2c-9764-7371bb64b9a7) · [ORBIT TYPE](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/e709d2f9-c110-4e71-b4da-ff1a7c382d99) · [SATELLITE ORBITS/REVOLUTION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/71278ba7-9a13-43ba-9ec3-62ae2b39de88) · [ORBIT VELOCITY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/53eeb68a-615d-42d0-9c6b-ddfe0d0eb2c7)
+
+---
+
+## Live 2026 Orbital Elements and Graveyard-Orbit Analysis {#sec-appB-tle}
+
+### Converting TLE Mean Elements to Physical Altitude, Drift Rate, and Sub-Satellite Longitude
+
+A Two-Line Element set does not list a satellite's altitude or longitude directly; instead, it reports six classical Brouwer mean orbital elements at a precise timestamp (**epoch**, encoded as `YYDDD.DDDDDDDD` in Line 1): inclination $i$, right ascension of the ascending node $\Omega$, eccentricity $e$, argument of perigee $\omega$, mean anomaly $M$, and mean motion $n$ (in revolutions per $86{,}400\;\mathrm{s}$ solar day) [@appB_hoots1980; @ch01_vallado2013]. From these six numbers, straightforward two-body relations reveal immediately whether a geostationary weather satellite is actively station-kept, coasting in an inclined operational orbit, drifting inside the protected GEO belt, or safely parked in a graveyard orbit:
+
+$$a = \left(\frac{\mu_\oplus}{(2\pi n / 86{,}400)^2}\right)^{1/3}, \qquad \Delta h = (a - R_e) - h_{\mathrm{GEO}}, \qquad \dot{\lambda} = (n - n_{\mathrm{sid}})\cdot 360^\circ,$$
+
+where:
+
+- $a$ is the Keplerian mean semi-major axis ($\mathrm{km}$),
+- $\mu_\oplus = 398{,}600.4418\;\mathrm{km^3\,s^{-2}}$ is the World Geodetic System 1984 (WGS 84) Earth gravitational parameter,
+- $n$ is the TLE mean motion ($\mathrm{rev\,day^{-1}}$),
+- $\Delta h$ is the mean altitude offset relative to the nominal geostationary altitude $h_{\mathrm{GEO}} = r_{\mathrm{GEO}} - R_e = 35{,}786.03\;\mathrm{km}$ ($\mathrm{km}$; with $R_e = 6{,}378.137\;\mathrm{km}$),
+- $\dot{\lambda}$ is the mean longitudinal drift rate ($^\circ\,\mathrm{day}^{-1}$; negative for westward drift in super-synchronous orbits where $n < n_{\mathrm{sid}}$, positive for eastward drift in sub-synchronous orbits where $n > n_{\mathrm{sid}}$), and
+- $n_{\mathrm{sid}} = 86{,}400 / T_{\mathrm{sid}} = 1.00273790935\;\mathrm{rev\,day}^{-1}$ is Earth's sidereal rotation rate in revolutions per solar day.
+
+Because Earth rotates eastward beneath a higher (slower) satellite, every $+100\;\mathrm{km}$ increase in semi-major axis above $r_{\mathrm{GEO}}$ slows mean motion by $\Delta n / n \approx -\frac{3}{2}(\Delta a / r_{\mathrm{GEO}}) \approx -0.00356$, causing the satellite to drift **westward** at roughly **$-1.28^\circ\,\mathrm{day}^{-1}$** (circling the globe once every $\sim 280\;\mathrm{days}$). At the **IADC graveyard minimum disposal floor** [@ch01_iadc2021]:
+
+$$\Delta H_{\min} = 235\;\mathrm{km} + 1000\,C_R\,\frac{A}{m}, \qquad e \le 0.003,$$
+
+where $\Delta H_{\min}$ is the required minimum perigee altitude increase above $h_{\mathrm{GEO}}$ ($\mathrm{km}$), $C_R \in [1, 2]$ is the dimensionless spacecraft solar-radiation reflectivity coefficient, and $A/m$ is the sunlit area-to-mass ratio ($\mathrm{m^2\,kg^{-1}}$). For a typical three-axis weather satellite ($C_R = 1.3$, $A/m = 0.025\;\mathrm{m^2\,kg^{-1}}$), $\Delta H_{\min} = 267.5\;\mathrm{km}$, placing the satellite safely outside the **$h_{\mathrm{GEO}} \pm 200\;\mathrm{km}$ GEO protected shell** (even after lunisolar and solar-radiation-pressure eccentricity growth) at a westward drift rate exceeding $-3.4^\circ\,\mathrm{day}^{-1}$.
+
+::: {.callout-note collapse="true"}
+#### Mathematical Deep Dive: Epoch Sub-Satellite Longitude and SGP4 Mean-Element Nuances
+
+For a near-circular, low-inclination geostationary orbit, the right ascension of the satellite at the TLE epoch $t_0$ is approximated closely by the mean longitude $L_0 = \Omega + \omega + M$. Subtracting the Greenwich Mean Sidereal Time $\mathrm{GMST}(t_0)$—computed from Julian Date $\mathrm{JD}(t_0)$ via the International Astronomical Union 1982 cubic polynomial in Julian centuries $T_{\mathrm{UT1}} = (\mathrm{JD} - 2{,}451{,}545.0)/36{,}525.0$ [@ch01_vallado2013]—yields the mean sub-satellite east longitude wrapped to $[-180^\circ, +180^\circ]$:
+$$\lambda_0 = \operatorname{wrap}_{[-180, 180]}\!\left(\Omega + \omega + M - \mathrm{GMST}(t_0)\right),$$
+where $\lambda_0$, $\Omega$, $\omega$, $M$, and $\mathrm{GMST}(t_0)$ are all expressed in degrees.
+
+Two subtleties govern accuracy when interpreting @tbl-appB-live-tle:
+
+1. **Brouwer mean vs. osculating elements**: TLE mean motion $n$ is a *Kozai/Brouwer mean* element tailored specifically for SGP4/SDP4 deep-space propagation, which differs from the instantaneous osculating semi-major axis by $\sim 0.5$–$1.5\;\mathrm{km}$ due to Earth's $J_2$ oblateness ($+0.52\;\mathrm{km}$ synchronous offset; Chapter 1) and short-period lunisolar terms [@appB_vallado2006]. Notice in @tbl-appB-live-tle that active equatorial satellites cluster tightly around $\Delta h \approx +0.5$ to $+1.5\;\mathrm{km}$—directly recovering the $J_2$ oblateness shift!
+2. **Inclination projection error**: For inclined geosynchronous orbits ($i > 2^\circ$), $\lambda_0$ gives the *mean* sub-satellite longitude of the figure-eight analemma rather than the instantaneous nadir longitude, which oscillates east–west by $\pm \tan^2(i/2)\cdot 180^\circ / \pi$ (roughly $\pm 0.42^\circ$ at $i = 9.8^\circ$ for `METEOSAT-9`). For sub-kilometer operational geolocation, users must propagate TLEs with full SGP4/SDP4 or—preferably—ingest operator-supplied CCSDS Orbit Ephemeris Messages (OEM) (Chapter 10).
+:::
+
+@tbl-appB-live-tle presents the complete derived orbital state of all **47 live TLE-tracked meteorological spacecraft** as of December 30, 2026.
+
+| NORAD | Spacecraft | $i$ (°) | $e$ | $n$ (rev/d) | $a$ (km) | $\Delta h$ (km) | Slot / Drift | Regime |
+|------:|:-----------|--------:|--------:|------------:|---------:|----------------:|:-------------|:-------|
+| `26108` | INSAT-3B | 11.26 | 0.00107 | 0.996626 | 42,336.4 | +172.2 | -2.20°/d | Sub-IADC |
+| `26352` | GOES 11 | 12.21 | 0.00069 | 0.990421 | 42,513.0 | +348.8 | -4.43°/d | IADC GY |
+| `26382` | FENGYUN 2B | 13.46 | 0.00049 | 1.000944 | 42,214.5 | +50.4 | -0.65°/d | Sub-IADC |
+| `26871` | GOES 12 | 12.54 | 0.00093 | 0.991407 | 42,484.8 | +320.7 | -4.08°/d | IADC GY |
+| `27298` | INSAT-3C | 8.93 | 0.00140 | 0.992983 | 42,439.9 | +275.7 | -3.51°/d | Sub-IADC |
+| `27509` | METEOSAT-8 (MSG-1) | 11.64 | 0.00118 | 0.979041 | 42,841.8 | +677.6 | -8.53°/d | IADC GY |
+| `27525` | KALPANA-1 (METSAT 1) | 13.38 | 0.00057 | 0.983359 | 42,716.3 | +552.1 | -6.98°/d | IADC GY |
+| `27714` | INSAT-3A | 9.30 | 0.00081 | 0.998111 | 42,294.4 | +130.2 | -1.67°/d | Sub-IADC |
+| `27951` | INSAT-3E | 10.14 | 0.00168 | 1.008048 | 42,016.0 | -148.2 | +1.91°/d | Sub-IADC |
+| `28451` | FENGYUN 2C | 12.75 | 0.00040 | 0.980845 | 42,789.3 | +625.1 | -7.88°/d | IADC GY |
+| `28622` | HIMAWARI-6 (MTSAT-1R) | 9.85 | 0.00140 | 0.989151 | 42,549.4 | +385.2 | -4.89°/d | IADC GY |
+| `28912` | METEOSAT-9 (MSG-2) | 9.80 | 0.00015 | 1.002715 | 42,164.8 | +0.6 | 45.6° E | Incl. GEO |
+| `28937` | HIMAWARI-7 (MTSAT-2) | 6.28 | 0.00113 | 0.990793 | 42,502.4 | +338.2 | -4.30°/d | IADC GY |
+| `29155` | EWS-G1 (GOES 13) | 5.04 | 0.00613 | 0.987840 | 42,587.0 | +422.9 | -5.36°/d | Sub-IADC |
+| `29640` | FENGYUN 2D | 11.37 | 0.00082 | 0.981917 | 42,758.1 | +594.0 | -7.50°/d | IADC GY |
+| `33463` | FENGYUN 2E | 9.71 | 0.00015 | 0.991231 | 42,489.9 | +325.7 | -4.14°/d | IADC GY |
+| `35491` | EWS-G3 (GOES 14) | 2.19 | 0.00037 | 1.002778 | 42,163.1 | -1.1 | 61.7° E | Incl. GEO |
+| `36411` | EWS-G2 (GOES 15) | 1.79 | 0.00015 | 1.002699 | 42,165.3 | +1.1 | 63.3° E | Incl. GEO |
+| `36744` | COMS 1 | 5.31 | 0.00086 | 0.991681 | 42,477.0 | +312.8 | -3.98°/d | IADC GY |
+| `37344` | ELEKTRO-L 1 (GOMS 2) | 10.13 | 0.00027 | 1.002276 | 42,177.1 | +12.9 | -0.17°/d | Incl. GEO |
+| `38049` | FENGYUN 2F | 8.06 | 0.00031 | 0.991363 | 42,486.1 | +321.9 | -4.09°/d | IADC GY |
+| `38552` | METEOSAT-10 (MSG-3) | 5.13 | 0.00015 | 1.002725 | 42,164.5 | +0.4 | 0.3° E | Incl. GEO |
+| `39216` | INSAT-3D | 2.43 | 0.00019 | 1.002723 | 42,164.6 | +0.4 | 129.5° E | Incl. GEO |
+| `40267` | HIMAWARI-8 | 0.02 | 0.00007 | 1.002717 | 42,164.7 | +0.6 | 140.7° E | Eq. GEO |
+| `40367` | FENGYUN 2G | 6.13 | 0.00046 | 0.991735 | 42,475.4 | +311.3 | -3.96°/d | IADC GY |
+| `40732` | METEOSAT-11 (MSG-4) | 3.34 | 0.00015 | 1.002714 | 42,164.9 | +0.7 | 9.3° E | Incl. GEO |
+| `41105` | ELEKTRO-L 2 | 7.18 | 0.00039 | 1.002711 | 42,164.9 | +0.7 | 14.5° W | Incl. GEO |
+| `41752` | INSAT-3DR | 0.12 | 0.00137 | 1.002715 | 42,164.8 | +0.6 | 74.0° E | Eq. GEO |
+| `41836` | HIMAWARI-9 | 0.04 | 0.00013 | 1.002683 | 42,165.7 | +1.5 | 140.7° E | Eq. GEO |
+| `41866` | GOES 16 | 0.81 | 0.00027 | 1.002707 | 42,165.0 | +0.9 | 104.7° W | Eq. GEO |
+| `41882` | FENGYUN 4A | 2.80 | 0.00065 | 0.996724 | 42,333.6 | +169.4 | -2.16°/d | Sub-IADC |
+| `43226` | GOES 17 | 1.44 | 0.00014 | 1.002732 | 42,164.3 | +0.2 | 89.5° W | Incl. GEO |
+| `43491` | FENGYUN 2H | 3.53 | 0.00027 | 1.002695 | 42,165.4 | +1.2 | 79.4° E | Incl. GEO |
+| `43823` | GEO-KOMPSAT-2A | 0.05 | 0.00003 | 1.002699 | 42,165.3 | +1.1 | 128.3° E | Eq. GEO |
+| `44903` | ELEKTRO-L 3 | 0.17 | 0.00035 | 1.002720 | 42,164.7 | +0.5 | 14.5° W | Eq. GEO |
+| `45246` | GEO-KOMPSAT-2B | 0.05 | 0.00023 | 1.002691 | 42,165.5 | +1.3 | 128.2° E | Eq. GEO |
+| `47719` | ARKTIKA-M 1 | 63.32 | 0.7349 | 2.006212 | 26,555.3 | HEO | HEO (661–39,693 km) | Molniya |
+| `48808` | FENGYUN 4B | 0.65 | 0.00095 | 1.002709 | 42,165.0 | +0.8 | 104.6° E | Eq. GEO |
+| `51850` | GOES 18 | 0.08 | 0.00004 | 1.002716 | 42,164.8 | +0.6 | 137.0° W | Eq. GEO |
+| `54743` | METEOSAT-12 (MTG-I1) | 0.77 | 0.00028 | 1.002761 | 42,163.5 | -0.6 | 0.2° W | Eq. GEO |
+| `55506` | ELEKTRO-L 4 | 0.06 | 0.00017 | 1.002718 | 42,164.7 | +0.5 | 165.8° E | Eq. GEO |
+| `58584` | ARKTIKA-M 2 | 63.21 | 0.6974 | 2.006184 | 26,555.5 | HEO | HEO (1659–38,696 km) | Molniya |
+| `58990` | INSAT-3DS | 0.06 | 0.00012 | 1.002714 | 42,164.9 | +0.7 | 82.1° E | Eq. GEO |
+| `60133` | GOES 19 | 0.04 | 0.00012 | 1.002709 | 42,165.0 | +0.8 | 75.2° W | Eq. GEO |
+| `64723` | MTG-S1 | 0.66 | 0.00043 | 1.002702 | 42,165.2 | +1.0 | 0.2° W | Eq. GEO |
+| `67246` | FENGYUN 4C | 0.04 | 0.00016 | 1.002712 | 42,164.9 | +0.7 | 133.0° E | Eq. GEO |
+| `67756` | ELEKTRO-L 5 | 0.05 | 0.00012 | 1.002720 | 42,164.7 | +0.5 | 76.0° E | Eq. GEO |
+
+: Complete orbital elements and dynamical classification derived programmatically from all 47 live CelesTrak 3LE records in `data/tle_geo_weather.txt` (snapshot fetched December 30, 2026, 18:18 UTC). $\Delta h = (a - R_e) - h_{\mathrm{GEO}}$ uses WGS 84 $R_e = 6{,}378.137\;\mathrm{km}$ and $h_{\mathrm{GEO}} = 35{,}786.03\;\mathrm{km}$. Station-kept satellites ($|\dot{\lambda}| < 0.05^\circ\,\mathrm{day}^{-1}$) list their TLE-epoch mean sub-satellite longitude; drifting satellites list their mean longitudinal drift rate (negative = westward, positive = eastward). {#tbl-appB-live-tle}
+
+**NASA GCMD Keywords:** [ORBITAL POSITION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/e72ba365-ea43-42ef-acd1-05ac5c46f29a) · [ORBIT VELOCITY](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/53eeb68a-615d-42d0-9c6b-ddfe0d0eb2c7) · [GRAVITY/GRAVITATIONAL FIELD](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/221386f6-ef9b-4990-82b3-f990b0fe39fa) · [EQUATORIAL](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/locations/7c5c3754-7b3d-4c08-9ea3-670ed82629ec)
+
+### Dynamical Findings: Inclination Precession, IADC Disposal Compliance, and Stale Catalog Flags
+
+Inspecting the 47 live orbital states in @tbl-appB-live-tle and @fig-appB-constellation(b) exposes five concrete engineering realities of the global geostationary weather fleet in late 2026:
+
+1. **Sixteen tightly station-kept equatorial GEO spacecraft ($i \le 0.81^\circ$)**: Every primary operational weather slot is verified directly from epoch longitude: `GOES 19` ($75.2^\circ\;\mathrm{W}$, $i = 0.04^\circ$), `GOES 18` ($137.0^\circ\;\mathrm{W}$, $i = 0.08^\circ$), `METEOSAT-12` and `MTG-S1` ($0.2^\circ\;\mathrm{W}$), `HIMAWARI-8/9` ($140.7^\circ\;\mathrm{E}$, $i \le 0.04^\circ$), `GEO-KOMPSAT-2A/2B` ($128.2^\circ\;\mathrm{E}$, $i = 0.05^\circ$), `INSAT-3DR` ($74.0^\circ\;\mathrm{E}$) and `INSAT-3DS` ($82.1^\circ\;\mathrm{E}$), `FENGYUN 4B` ($104.6^\circ\;\mathrm{E}$) and `FENGYUN 4C` ($133.0^\circ\;\mathrm{E}$), and `ELEKTRO-L 3/4/5` ($14.5^\circ\;\mathrm{W}$, $165.8^\circ\;\mathrm{E}$, and $76.0^\circ\;\mathrm{E}$). Notice how brand-new European `METEOSAT-12` ($0.77^\circ$), `MTG-S1` ($0.66^\circ$), and `MTG-I2` ($0.87^\circ$ in SATCAT/OMM) operate inside EUMETSAT's wider $\pm 1.0^\circ$ inclination box via initial inclination biasing, whereas `GOES 16` ($0.81^\circ$ at $104.7^\circ\;\mathrm{W}$) has begun its natural $\sim 0.85^\circ\,\mathrm{yr}^{-1}$ lunisolar inclination climb after moving into on-orbit storage following GOES-19's April 2025 handover.
+2. **Ten inclined geosynchronous operational, backup, and stranded spacecraft ($1.44^\circ \le i \le 10.13^\circ$)**: Nine active or standby satellites maintain east–west longitude control ($|\Delta h| \le 1.2\;\mathrm{km}$) while abandoning costly north–south station-keeping ($\sim 45\;\mathrm{m\,s^{-1}\,yr^{-1}}$) to extend service life: `METEOSAT-9` ($9.80^\circ$ at $45.6^\circ\;\mathrm{E}$ Indian Ocean Data Coverage), `ELEKTRO-L 2` ($7.18^\circ$ at $14.5^\circ\;\mathrm{W}$), `METEOSAT-10` ($5.13^\circ$ at $0.3^\circ\;\mathrm{E}$ epoch mean longitude), `FENGYUN 2H` ($3.53^\circ$ at $79.4^\circ\;\mathrm{E}$), `METEOSAT-11` ($3.34^\circ$ at $9.3^\circ\;\mathrm{E}$ Rapid Scan), `INSAT-3D` ($2.43^\circ$, relocated to $129.5^\circ\;\mathrm{E}$ after October 2024 end of primary ops), `EWS-G3 (GOES 14)` ($2.19^\circ$ at $61.7^\circ\;\mathrm{E}$), `EWS-G2 (GOES 15)` ($1.79^\circ$ at $63.3^\circ\;\mathrm{E}$), and `GOES 17` ($1.44^\circ$ in storage at $89.5^\circ\;\mathrm{W}$). The tenth member—**`ELEKTRO-L 1 (GOMS 2)`** ($i = 10.13^\circ$, $\Delta h = +12.9\;\mathrm{km}$, $\dot{\lambda} = -0.17^\circ\,\mathrm{day}^{-1}$)—is a cautionary debris case: attitude and communications failures in 2016 prevented re-orbiting, leaving the defunct spacecraft drifting permanently through the operational GEO belt [@ch05_oscar_elektro1].
+3. **Twelve IADC-compliant graveyard satellites ($\Delta h_{\mathrm{per}} \ge +276\;\mathrm{km}$, $e \le 0.0014$)**: Twelve retired spacecraft sit cleanly above the $+235\;\mathrm{km}$ IADC floor with near-circular orbits: `METEOSAT-8` (highest at $+677.6\;\mathrm{km}$, $-8.53^\circ\,\mathrm{day}^{-1}$), `FENGYUN 2C` ($+625.1\;\mathrm{km}$), `FENGYUN 2D` ($+594.0\;\mathrm{km}$), `KALPANA-1` ($+552.1\;\mathrm{km}$), `HIMAWARI-6` ($+385.2\;\mathrm{km}$), `GOES 11` ($+348.8\;\mathrm{km}$), `HIMAWARI-7` ($+338.2\;\mathrm{km}$), `FENGYUN 2E` ($+325.7\;\mathrm{km}$), `FENGYUN 2F` ($+321.9\;\mathrm{km}$), `GOES 12` ($+320.7\;\mathrm{km}$), `COMS 1` ($+312.8\;\mathrm{km}$), and `FENGYUN 2G` ($+311.3\;\mathrm{km}$).
+4. **Seven sub-IADC disposal and drift orbits**: Five super-synchronous disposals fall below the $+235\;\mathrm{km}$ perigee floor—`FENGYUN 2B` ($+50.4\;\mathrm{km}$ mean), `INSAT-3A` ($+130.2\;\mathrm{km}$), `FENGYUN 4A` ($+169.4\;\mathrm{km}$), `INSAT-3B` ($+172.2\;\mathrm{km}$), and `INSAT-3C` ($+275.7\;\mathrm{km}$ mean, but perigee $+216.5\;\mathrm{km}$ due to $e = 0.00140$). Two outliers illustrate distinct failure/disposal modes: **`INSAT-3E`** occupies a **sub-synchronous** drift orbit ($\Delta h = -148.2\;\mathrm{km}$, drifting *eastward* at $+1.91^\circ\,\mathrm{day}^{-1}$), while **`EWS-G1 (GOES 13)`** exhibits an unusually high disposal eccentricity ($e = 0.00613$, twice the IADC $0.003$ cap), stretching from an apogee of $+684.1\;\mathrm{km}$ down to a perigee of $+161.6\;\mathrm{km}$ that dips back inside the $+200\;\mathrm{km}$ GEO protected shell.
+5. **Automated discrepancy auditing**: Combining SATCAT status codes with live TLE orbital mechanics programmatically catches stale human-curated catalog flags—most notably `FENGYUN 2G` ($+311.3\;\mathrm{km}$, $-3.96^\circ\,\mathrm{day}^{-1}$) and `FENGYUN 4A` ($+169.4\;\mathrm{km}$, $-2.16^\circ\,\mathrm{day}^{-1}$), both still tagged `+` in CelesTrak SATCAT months after decommissioning.
+
+**NASA GCMD Keywords:** [SATELLITE ORBITS/REVOLUTION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/71278ba7-9a13-43ba-9ec3-62ae2b39de88) · [ORBITAL CHARACTERISTICS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/4809f1e1-1b36-46a7-a7ae-ce55523424e6) · [DATA ANALYSIS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/51273f3b-9024-46eb-a0dd-4981e1ad268f) · [STATISTICAL APPLICATIONS](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/997dc5a6-d83f-4d59-8c5a-1d901b069830)
+
+---
+
+## Reproducible Catalog Analysis and Visualization (Python) {#sec-appB-code}
+
+The standalone offline script `code/appB_orbital_catalog_analysis.py` parses both `data/satcat_geo_weather.json` and `data/tle_geo_weather.txt`, verifies every NORAD TLE modulo-10 checksum, implements bidirectional Alpha-5 6-digit catalog encoding (`100530` $\leftrightarrow$ `A0530`), classifies all 47 live spacecraft against the IADC GEO disposal thresholds, flags all six metadata–orbit discrepancies automatically, and renders @fig-appB-constellation at 300 DPI.
+
+```python
+import code.appB_orbital_catalog_analysis as appb
+
+# 1. Load archived CelesTrak snapshots (completely offline)
+satcat = appb.load_satcat_catalog()
+tles = appb.parse_tle_records(satcat_records=satcat["records"])
+
+# 2. Verify Alpha-5 encoding for post-July-2026 6-digit NORAD IDs (MTG-I2)
+assert appb.encode_alpha5_norad(100530) == "A0530"
+assert appb.decode_alpha5_norad("A0530") == 100530
+
+# 3. Audit status-vs-orbit discrepancies (stale '+' flags, blank SMS status, eccentric disposal)
+for item in appb.detect_status_orbit_discrepancies(satcat["records"], tles):
+    print(f"[{item['category']}] {item['norad_cat_id']} {item['name']}: {item['detail']}")
+
+# 4. Regenerate Figure B.1 (300 DPI)
+appb.generate_figure(satcat["records"], tles)
+```
+
+![Two-panel orbital catalog visualization generated offline by `code/appB_orbital_catalog_analysis.py` from the December 30, 2026 CelesTrak SATCAT and 3LE snapshots: (a) 60-year launch timeline across all 87 cataloged meteorological payloads grouped into eight constellation families, annotated with operational status, the two decayed LEO ATS failures, the first 6-digit Alpha-5 weather satellite (`MTG-I2`, NORAD `100530`), and the three major non-orbit launch failures (`GOES-G`, `MTSAT-1`, `EOS-03`; excluding pre-launch cleanroom loss `FY-2 (01)`); (b) live orbital inclination versus altitude offset relative to nominal GEO ($h_{\mathrm{GEO}} = 35{,}786.0\;\mathrm{km}$) with horizontal perigee-to-apogee bars across all 45 GEO TLE spacecraft, contrasting the 16 station-kept equatorial units, 10 inclined/storage spacecraft (including stranded `Elektro-L 1`), 12 IADC-compliant graveyard satellites, and 7 sub-IADC disposal/drift trajectories (including sub-synchronous `INSAT-3E`, eccentric `EWS-G1 [GOES 13]`, and stale-flagged `FY-4A`/`FY-2G`), plus an off-scale summary box for Russia's two Molniya HEO `Arktika-M` spacecraft.](../figures/figB_geo_constellation_timeline_and_slots.png){#fig-appB-constellation width="100%"}
+
+**NASA GCMD Keywords:** [DATA VISUALIZATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/f4c2557c-e958-4ea4-b7fb-249469f2c0db) · [DATA ANALYSIS AND VISUALIZATION](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/41adc080-c182-4753-9666-435f8b1c913f) · [CATALOGING](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/sciencekeywords/434d40e2-4e0b-408a-9811-ff878f4f0fb0) · [ASCII](https://gkv-keyword.earthdatacloud.nasa.gov/scheme/DataFormat/8e128326-b9cb-44c7-9e6b-4bd950a08753)
+
+---
+
+## Further Reading, Wikipedia, and Video Resources
+
+**Primary Literature and Technical Standards**
+
+- **Orbital mechanics & TLE/SGP4 propagation**: Vallado [-@ch01_vallado2013] provides the authoritative textbook treatment of classical orbital elements, sidereal time, and SGP4; Hoots & Roehrich [-@appB_hoots1980] and Vallado et al. [-@appB_vallado2006] document the exact SGP4/SDP4 equations and TLE edge cases; Soop [-@ch01_soop1994] remains the definitive operational handbook for geostationary station-keeping and inclination biasing.
+- **CCSDS Orbit Data Messages & 6-digit catalog transition**: Berry & Oltrogge [-@appB_berry2018], CCSDS 502.0-B-3 [-@appB_ccsds_odm2023], and Kelso [-@appB_celestrak_gp; -@appB_celestrak_status; -@appB_celestrak_satcat] document the Orbit Mean-Elements Message (OMM) standard and the July 2026 exhaustion of 5-digit NORAD catalog numbers.
+- **Geostationary debris mitigation & graveyard disposal**: The IADC Space Debris Mitigation Guidelines [-@ch01_iadc2021] and Klinkrad [-@ch01_klinkrad2006] define the $\pm 200\;\mathrm{km}$ GEO protected shell and the $\Delta H_{\min} = 235 + 1000\,C_R(A/m)$ graveyard disposal formula.
+
+**Section-Mapped Wikipedia Resources** *(Secondary Orientation Only)*
+
+- *Catalog Methodology, Identifiers, and SGP4/TLE Formats*: [Two-line element set](https://en.wikipedia.org/wiki/Two-line_element_set); [Satellite Catalog Number](https://en.wikipedia.org/wiki/Satellite_Catalog_Number); [International Designator](https://en.wikipedia.org/wiki/International_Designator); [Simplified perturbations models](https://en.wikipedia.org/wiki/Simplified_perturbations_models)
+- *Geostationary, Inclined, Molniya HEO, and Graveyard Orbital Regimes*: [Geostationary orbit](https://en.wikipedia.org/wiki/Geostationary_orbit); [Graveyard orbit](https://en.wikipedia.org/wiki/Graveyard_orbit); [Molniya orbit](https://en.wikipedia.org/wiki/Molniya_orbit)
+
+**Verified Video Resources**
+
+- **European Space Agency, ESA** (2016; 2013 documentary): [Space debris story (2013)](https://www.youtube.com/watch?v=9cd0-4qOvb0) — visualizes orbital debris distribution across LEO and the geostationary ring alongside ESA Space Debris Office disposal guidelines.
+- **Scott Manley** (2019): [Graveyard Orbits Where Old Satellites Are Forgotten](https://www.youtube.com/watch?v=ruf_mfjOt9k) — accessible orbital-mechanics explanation of geostationary inclination precession, end-of-life re-orbiting burns, and why GEO satellites are boosted upward rather than deorbited.
+- **NASA's Kennedy Space Center** (2022): [NOAA's GOES-T Spacecraft Separation](https://www.youtube.com/watch?v=s-hpDoeHsJg) — live operational separation of GOES-18 (`51850`, `2022-021A`) into geostationary transfer orbit prior to entering the operational GEO catalog.

@@ -42,6 +42,12 @@ book:
         - chapters/15-cross-program-influence-geo-weather-and-landsat.qmd
         - chapters/16-wmo-global-coordination-and-next-generation-upgrades.qmd
         - chapters/17-key-people-companies-organizations-chronology.qmd
+  appendices:
+    - appendices/A-diy-ground-station.qmd
+    - appendices/B-orbital-catalog.qmd
+    - appendices/C-spectral-sensor-master-tables.qmd
+    - appendices/D-code-reproducibility-and-gcmd-index.qmd
+    - appendices/E-glossary-acronyms.qmd
 
 bibliography: references.bib
 cite-method: citeproc

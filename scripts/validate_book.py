@@ -54,7 +54,13 @@ STAGE_DOC_MAP: dict[str, list[str]] = {
         "chapters/16-wmo-global-coordination-and-next-generation-upgrades.qmd",
         "chapters/17-key-people-companies-organizations-chronology.qmd",
     ],
-    "7": [],
+    "7": [
+        "appendices/A-diy-ground-station.qmd",
+        "appendices/B-orbital-catalog.qmd",
+        "appendices/C-spectral-sensor-master-tables.qmd",
+        "appendices/D-code-reproducibility-and-gcmd-index.qmd",
+        "appendices/E-glossary-acronyms.qmd",
+    ],
     "8": [],
 }
 

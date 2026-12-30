@@ -444,3 +444,67 @@ def test_ch14_constellation_trade_space():
     assert len(mod.get_eo_trade_space_catalog()) == 18
     assert len(mod.get_geo_spacecraft_class_catalog()) == 12
     assert (ROOT / "figures" / "fig14_orbit_resolution_cadence_trade.png").exists()
+
+
+def test_appA_diy_link_budget_and_pointing():
+    mod = _load_module(
+        "code/appA_diy_link_budget_and_pointing.py",
+        "appA_diy_link_budget_and_pointing",
+    )
+    mia = mod.geo_pointing_angles(25.7617, -80.1918, -75.2, obs_alt_m=2.0)
+    assert mia["visible"] is True
+    assert 168.0 < mia["azimuth_deg"] < 169.5
+    assert 59.0 < mia["elevation_deg"] < 60.0
+    assert -11.0 < mia["pol_skew_deg"] < -9.5
+    assert 36500.0 < mia["slant_range_km"] < 36600.0
+
+    sp = mod.geo_pointing_angles(-23.5505, -46.6333, -75.2, obs_alt_m=760.0)
+    assert sp["visible"] is True and 305.5 < sp["azimuth_deg"] < 307.0
+
+    hidden = mod.geo_pointing_angles(0.0, 105.0, -75.2)
+    assert hidden["visible"] is False
+    assert len(mod.compute_city_pointing_table()) == 12
+
+    assert 41100.0 < mod.slant_range_from_elevation_km(5.0) < 41150.0
+    assert 189.2 < mod.free_space_path_loss_db(41126.8, 1694.1) < 189.4
+    assert 22.2 < mod.parabolic_dish_gain_dbi(1.0, 1694.1, 0.55) < 22.6
+    assert mod.coax_attenuation_db(15.0, 1694.1, "LMR-400") < mod.coax_attenuation_db(15.0, 1694.1, "RG-58")
+
+    good = mod.diy_link_budget(30.0, dish_diameter_m=1.0)
+    bad = mod.diy_link_budget(30.0, dish_diameter_m=1.0, pre_lna_loss_db=12.31, post_lna_loss_db=0.5)
+    assert good["margin_db"] > 1.5
+    assert bad["margin_db"] < -10.0
+    assert (ROOT / "figures" / "figA_diy_link_budget_elevation.png").exists()
+
+
+def test_appB_orbital_catalog_analysis():
+    mod = _load_module(
+        "code/appB_orbital_catalog_analysis.py",
+        "appB_orbital_catalog_analysis",
+    )
+    assert mod.encode_alpha5_norad(60133) == "60133"
+    assert mod.encode_alpha5_norad(100530) == "A0530"
+    assert mod.decode_alpha5_norad("A0530") == 100530
+    assert mod.decode_alpha5_norad("Z9999") == 339999
+
+    satcat = mod.load_satcat_catalog()
+    assert satcat["total_records"] == 87
+    records = satcat["records"]
+    norads = [int(r["NORAD_CAT_ID"]) for r in records]
+    assert len(norads) == len(set(norads))
+    # Ensure CubeSat false positive NUSAT-24 is excluded
+    assert 52178 not in norads
+
+    tles = mod.parse_tle_records(satcat_records=records)
+    assert len(tles) == 47
+    by_id = {int(t["norad_cat_id"]): t for t in tles}
+    assert by_id[60133]["orbital_regime"] == "Equatorial GEO"
+    assert -75.6 < by_id[60133]["epoch_subsat_lon_deg"] < -74.8
+    assert by_id[27509]["orbital_regime"] == "IADC Graveyard"
+    assert by_id[47719]["orbital_regime"] == "Molniya HEO"
+
+    summ = mod.summarize_catalog_by_family(records, tles)
+    assert len(summ) == 8
+    discrep = mod.detect_status_orbit_discrepancies(records, tles)
+    assert len(discrep) >= 5
+    assert (ROOT / "figures" / "figB_geo_constellation_timeline_and_slots.png").exists()
